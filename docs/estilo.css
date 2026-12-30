@@ -156,11 +156,15 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .boton .microfono rect { fill: var(--tinta); stroke: none; }
 .boton .voz { stroke: var(--tinta); stroke-width: 5; display: none; }
 
+.boton .parar { fill: var(--tiza); stroke: none; display: none; }
+
 [data-modo="escuchando"] .boton .cara { fill: var(--alfiler); }
 [data-modo="escuchando"] .boton .borde { stroke: #8f1b25; }
-[data-modo="escuchando"] .boton .microfono { stroke: var(--tiza); }
-[data-modo="escuchando"] .boton .microfono rect { fill: var(--tiza); }
+[data-modo="escuchando"] .boton .microfono { display: none; }
+[data-modo="escuchando"] .boton .parar { display: inline; }
 [data-modo="escuchando"] .boton .pespunte { stroke: var(--tiza); animation: coser 5s linear infinite; }
+[data-modo="abriendo"] .boton .cara, [data-modo="pensando"] .boton .cara { fill: #c3cde2; }
+[data-modo="abriendo"] .boton .borde, [data-modo="pensando"] .boton .borde { stroke: #8fa3cf; }
 [data-modo="hablando"] .boton .microfono { display: none; }
 [data-modo="hablando"] .boton .voz { display: inline; }
 @keyframes coser { to { transform: rotate(360deg); } }
@@ -213,6 +217,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .interruptor input::after { content: ""; position: absolute; inset: .25rem auto auto .25rem; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--tiza); transition: translate .15s; }
 .interruptor input:checked { background: var(--mezclilla); }
 .interruptor input:checked::after { translate: 1.5rem 0; }
+.revision-texto { font-size: 1.25rem; font-weight: 500; }
+.detalle-tecnico { margin-top: 1.2rem; font-family: inherit; font-size: .85rem; color: var(--tinta-suave); white-space: pre-wrap; overflow-wrap: anywhere; }
+.detalle-tecnico:empty { display: none; }
 .aviso { margin-top: .8rem; font-weight: 500; }
 .aviso:empty { display: none; }
 

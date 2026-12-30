@@ -49,6 +49,7 @@
           <circle class="cara" cx="60" cy="60" r="48"/>
           <circle class="borde" cx="60" cy="60" r="39"/>
           <g class="microfono"><rect x="50" y="33" width="20" height="33" rx="10"/><path d="M41 57v1a19 19 0 0 0 38 0v-1M60 77v10"/></g>
+          <rect class="parar" x="45" y="45" width="30" height="30" rx="5"/>
           <g class="voz"><path d="M42 53v14M51 45v30M60 37v46M69 45v30M78 53v14"/></g>
         </svg>
         <span id="hablar-texto">Toca y habla</span>
@@ -108,6 +109,7 @@
     </dl>
     <h2>Ajustes</h2>
     <label class="interruptor"><span>El asistente responde en voz alta</span><input type="checkbox" id="con-voz" role="switch"></label>
+    <button class="secundario" type="button" id="revisar">Revisar el micrófono</button>
     <button class="secundario" type="button" id="instalar" hidden>Instalar en el teléfono</button>
     <h2>Respaldo</h2>
     <p>Las costuras se guardan solo en este teléfono. Manda un respaldo de vez en cuando para no perderlas si el teléfono falla.</p>
@@ -115,6 +117,19 @@
     <button class="secundario" type="button" id="recuperar">Recuperar un respaldo</button>
     <input type="file" id="archivo" accept=".json,.txt,application/json,text/plain" hidden>
     <p class="aviso" id="aviso-respaldo" role="status"></p>
+  </dialog>
+
+  <dialog class="hoja" id="revision" aria-labelledby="revision-titulo">
+    <div class="hoja-cabeza">
+      <h2 id="revision-titulo">Revisar el micrófono</h2>
+      <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <p class="revision-texto" id="revision-texto" role="status"></p>
+    <button class="principal" type="button" id="revision-empezar">Empezar</button>
+    <button class="secundario" type="button" id="revision-mandar" hidden>Mandar el resultado</button>
+    <pre class="detalle-tecnico" id="revision-detalle"></pre>
   </dialog>
 </body>
 </html>

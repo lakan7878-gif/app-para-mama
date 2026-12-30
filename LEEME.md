@@ -1,5 +1,7 @@
 # Mis costuras
 
+**La aplicación está en https://lakan7878-gif.github.io/app-para-mama/**
+
 Aplicación de celular para que una costurera lleve sus trabajos hablando: anota lo que llega, pone precios, entrega y lleva la cuenta de lo ganado.
 
 ## Ponerla en el teléfono (Android)
@@ -7,13 +9,19 @@ Aplicación de celular para que una costurera lleve sus trabajos hablando: anota
 El micrófono solo funciona en páginas con dirección segura (`https`), así que primero hay que publicarla. Es gratis y se hace una sola vez.
 
 1. Abre **GitHub Desktop** → *File* → *Add local repository* → elige esta carpeta → *Add repository*.
-2. Aprieta **Publish repository**. En el nombre pon `mis-costuras` y desmarca *Keep this code private*. Lo público es solo el programa; las costuras nunca salen del teléfono.
+2. Aprieta **Publish repository**. Desmarca *Keep this code private*. Lo público es solo el programa; las costuras nunca salen del teléfono.
 3. En github.com, entra al repositorio → *Settings* → *Pages*. En *Source* elige *Deploy from a branch*, rama `main`, carpeta `/docs`, y *Save*.
-4. A los pocos minutos aparece ahí mismo la dirección, parecida a `https://tu-usuario.github.io/mis-costuras/`.
+4. A los pocos minutos aparece ahí mismo la dirección, parecida a `https://tu-usuario.github.io/nombre-del-repositorio/`.
 5. En el teléfono, abre esa dirección con **Chrome**. Toca los tres puntitos → *Agregar a pantalla principal* → *Instalar*.
 6. Abre el ícono, toca el botón amarillo y **permite el micrófono**.
 
 Para actualizarla después, publica los cambios con GitHub Desktop: el teléfono toma la versión nueva solo.
+
+## Cómo se habla
+
+Se toca el botón una vez para empezar y otra vez para terminar. Se puede hablar con pausas: la aplicación no corta hasta que se toca el botón, o hasta que pasan 20 segundos en silencio.
+
+Si no entiende la voz, en *Más → Revisar el micrófono* hay una prueba que dice qué está fallando. Mientras tanto se puede tocar *Escribir* y dictar con el micrófono del teclado.
 
 ## Qué se le puede decir
 

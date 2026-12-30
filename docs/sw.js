@@ -19,7 +19,8 @@ self.addEventListener('fetch', (ev) => {
 async function responder(request) {
   const caja = await caches.open(CAJA);
   const guardado = await caja.match(request, { ignoreSearch: true });
-  const red = fetch(request).then((r) => {
+  // no-cache: pregunta siempre si hay algo nuevo, para no mezclar archivos de dos versiones.
+  const red = fetch(request, { cache: 'no-cache' }).then((r) => {
     if (r.ok) caja.put(request, r.clone());
     return r;
   });

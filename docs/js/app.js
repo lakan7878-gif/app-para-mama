@@ -147,7 +147,7 @@ function pintarOpciones(opciones, porVoz = true) {
   $('opciones').classList.toggle('anchas', !alInicio && lista.some((o) => o.texto.length > 26));
   $('opciones').replaceChildren(...lista.map((o) => {
     const b = el('button', { type: 'button', textContent: o.texto });
-    b.addEventListener('click', () => (o.cancelar ? responder(tocar.soltarPregunta(estado), { seguir: false }) : atender(o.dice, { seguir: porVoz })));
+    b.addEventListener('click', () => (o.hacer ? o.hacer() : o.cancelar ? responder(tocar.soltarPregunta(estado), { seguir: false }) : atender(o.dice, { seguir: porVoz })));
     return b;
   }));
 }
@@ -166,7 +166,13 @@ function saludo() {
 
 function modo(m) {
   document.body.dataset.modo = m;
-  $('hablar-texto').textContent = { quieto: estado.pend ? 'Toca para responder' : 'Toca y habla', escuchando: 'Te escucho…', hablando: 'Toca para responder' }[m];
+  $('hablar-texto').textContent = {
+    quieto: estado.pend ? 'Toca para responder' : 'Toca y habla',
+    abriendo: 'Abriendo micrófono…',
+    escuchando: 'Toca cuando termines',
+    pensando: 'Un momento…',
+    hablando: 'Toca para responder',
+  }[m];
 }
 
 // ---------- Conversación ----------
@@ -197,44 +203,72 @@ async function responder(resultado, { escuchado = null, seguir = true } = {}) {
 const atender = (texto, op = {}) => responder(procesar(estado, texto), op);
 
 const ERRORES = {
-  'not-allowed': 'No tengo permiso para usar el micrófono. Actívalo en los permisos de Chrome, o toca Escribir.',
-  'service-not-allowed': 'No tengo permiso para usar el micrófono. Actívalo en los permisos de Chrome, o toca Escribir.',
-  'audio-capture': 'No encuentro el micrófono del teléfono. Puedes tocar Escribir.',
-  network: 'Sin internet no puedo entender la voz. Puedes tocar Escribir y anotar igual.',
-  'no-speech': 'No te escuché. Toca el botón y háblame de nuevo.',
+  'not-allowed': 'El teléfono no me deja usar el micrófono. Hay que darle permiso a Chrome.',
+  'service-not-allowed': 'El teléfono no me deja usar el reconocimiento de voz de Google.',
+  'language-not-supported': 'El reconocimiento de voz de este teléfono no tiene español.',
+  'audio-capture': 'No pude abrir el micrófono. Puede que otra aplicación lo esté usando.',
+  'no-arranca': 'El reconocimiento de voz de este teléfono no parte.',
+  network: 'Sin internet no puedo entender la voz.',
+  'no-speech': 'No alcancé a oír nada. Toca el botón, habla, y tócalo otra vez cuando termines.',
 };
+const DICTAR = { texto: 'Dictar con el teclado', hacer: dictarConTeclado };
+const REVISAR = { texto: 'Revisar el micrófono', hacer: abrirRevision };
+let sinOir = 0; // Veces seguidas que no se oyó nada.
 
 async function oir({ siguiendo = false } = {}) {
   if (!voz.puedeOir) {
-    pintarFrase('Este navegador no reconoce la voz. Abre la aplicación con Chrome, o anota escribiendo.');
-    mostrarEscribir(true);
+    pintarFrase('Este navegador no reconoce la voz. Abre la aplicación con Chrome, o dicta con el micrófono del teclado.');
+    pintarOpciones([DICTAR]);
     return;
   }
   const mio = ++turno;
   voz.callar();
-  modo('escuchando');
-  navigator.vibrate?.(35);
-  const pregunta = $('frase').textContent;
-  if (!siguiendo) {
-    if (!estado.pend) pintarFrase('Te escucho…');
-    $('opciones').replaceChildren();
-    if (estado.pend) pintarOpciones(respuesta?.opciones ?? []);
-  }
-  const { texto, error } = await voz.escuchar((t) => mio === turno && pintarFrase(t));
+  mostrarEscribir(false);
+  modo('abriendo');
+  const pregunta = respuesta?.texto;
+  if (!estado.pend) {
+    respuesta = null; // Así no queda a mano el "Deshacer" de lo anterior mientras se habla de otra cosa.
+    pintarFrase('Habla con calma. Cuando termines, toca el botón.');
+    pintarOpciones([{ texto: 'Cancelar', hacer: () => { turno++; voz.dejarDeEscuchar(); alReposo(); } }]);
+  } else if (!siguiendo) pintarOpciones(respuesta?.opciones ?? []);
+
+  const { texto, error } = await voz.escuchar({
+    alAbrir: () => mio === turno && document.body.dataset.modo === 'abriendo' && modo('escuchando'),
+    alSonar: () => mio === turno && !estado.pend && $('frase').textContent.startsWith('Habla con calma') && pintarFrase('Te estoy oyendo…'),
+    alOir: (t) => mio === turno && pintarFrase(t),
+  });
   if (mio !== turno) return;
+  if (texto) {
+    sinOir = 0;
+    return atender(texto, { escuchado: texto });
+  }
   modo('quieto');
-  if (texto) return atender(texto, { escuchado: texto });
-  // Si no contestó una pregunta, la pregunta se queda en pantalla esperando.
-  if (error === 'aborted' || (error === 'no-speech' && estado.pend)) pintarFrase(estado.pend ? pregunta : saludo());
-  else pintarFrase(ERRORES[error] ?? ERRORES['no-speech']);
-  pintarOpciones(estado.pend ? respuesta?.opciones ?? [] : []);
-  if (error in ERRORES && error !== 'no-speech') mostrarEscribir(true, false);
+  const falla = error ?? 'no-speech';
+  if (falla === 'no-speech') sinOir++;
+  // Si hay una pregunta esperando, se dice qué pasó sin perder la pregunta.
+  pintarFrase([ERRORES[falla] ?? `La voz falló (${falla}).`, estado.pend ? pregunta : null].filter(Boolean).join(' '));
+  pintarOpciones([...(estado.pend ? respuesta?.opciones ?? [] : []), ...(falla !== 'no-speech' || sinOir > 1 ? [DICTAR, REVISAR] : [])]);
+}
+
+function alReposo() {
+  modo('quieto');
+  pintarFrase(estado.pend ? respuesta.texto : saludo());
+  pintarOpciones(estado.pend ? respuesta.opciones : []);
 }
 
 $('hablar').addEventListener('click', () => {
-  if (document.body.dataset.modo === 'escuchando') voz.terminarDeEscuchar();
-  else oir();
+  const m = document.body.dataset.modo;
+  if (m === 'escuchando' || m === 'abriendo') {
+    modo('pensando');
+    voz.terminarDeEscuchar();
+  } else if (m !== 'pensando') oir();
 });
+
+// El micrófono del teclado de Android es otro camino, y sirve aunque falle el de Chrome.
+function dictarConTeclado() {
+  mostrarEscribir(true);
+  pintarFrase('Toca el micrófono del teclado, habla, y después toca Enviar.');
+}
 
 function mostrarEscribir(ver, enfocar = true) {
   $('escribir').hidden = !ver;
@@ -342,6 +376,76 @@ $('con-voz').addEventListener('change', (ev) => {
   guardar();
 });
 
+// ---------- Revisar el micrófono ----------
+
+let informe = '';
+function abrirRevision() {
+  turno++;
+  voz.dejarDeEscuchar();
+  voz.callar();
+  alReposo();
+  if ($('mas').open) $('mas').close();
+  $('revision-texto').textContent = 'Voy a probar el micrófono en dos partes. Toca Empezar y habla cuando te lo pida.';
+  $('revision-detalle').textContent = '';
+  $('revision-empezar').hidden = false;
+  $('revision-mandar').hidden = true;
+  $('revision').showModal();
+}
+$('revisar').addEventListener('click', abrirRevision);
+$('revision').addEventListener('close', () => voz.dejarDeEscuchar());
+
+$('revision-empezar').addEventListener('click', async () => {
+  const decir = (t) => { $('revision-texto').textContent = t; };
+  $('revision-empezar').hidden = true;
+  $('revision-mandar').hidden = true;
+  $('revision-detalle').textContent = '';
+
+  decir('Primera parte. Di en voz alta: uno, dos, tres, cuatro, cinco.');
+  const sonido = navigator.mediaDevices ? await voz.medirSonido(4000) : { error: 'sin mediaDevices' };
+  if (!$('revision').open) return;
+
+  let oido = { texto: '', error: 'sin reconocimiento' };
+  if (voz.puedeOir && !sonido.error) {
+    decir('Segunda parte. Di en voz alta: buenos días, hoy llegó una costura.');
+    const corte = setTimeout(voz.terminarDeEscuchar, 9000);
+    oido = await voz.escuchar({ alOir: (t) => decir(`Entendí: ${t}`), silencio: 9000 });
+    clearTimeout(corte);
+    if (!$('revision').open) return;
+  }
+
+  decir(conclusion(sonido, oido));
+  const permiso = await navigator.permissions?.query({ name: 'microphone' }).then((p) => p.state, () => '?');
+  informe = [
+    `Micrófono: ${sonido.error ?? `nivel ${sonido.nivel} de 100`}. Permiso: ${permiso ?? '?'}.`,
+    `Voz: ${oido.texto ? `entendió “${oido.texto}”` : oido.error}.`,
+    ...voz.verRegistro(),
+    `Instalada: ${matchMedia('(display-mode: standalone)').matches ? 'sí' : 'no'}. Internet: ${navigator.onLine ? 'sí' : 'no'}.`,
+    navigator.userAgent,
+  ].join('\n');
+  $('revision-detalle').textContent = informe;
+  $('revision-empezar').hidden = false;
+  $('revision-mandar').hidden = false;
+});
+
+function conclusion(sonido, oido) {
+  if (oido.texto) return `Todo bien. Entendí: “${oido.texto}”.`;
+  if (sonido.error === 'NotAllowedError') return 'El micrófono está bloqueado. En los ajustes del teléfono entra a Aplicaciones, Chrome, Permisos, Micrófono, y elige Permitir. Después cierra la aplicación y ábrela de nuevo.';
+  if (sonido.error) return 'El teléfono no pudo abrir el micrófono. Cierra otras aplicaciones que lo usen, como una llamada o una grabadora, y prueba otra vez.';
+  if (sonido.nivel < 2) return 'El micrófono abre, pero no entra sonido. Revisa que nada lo tape y que ninguna otra aplicación lo esté usando.';
+  if (oido.error === 'network') return 'El micrófono funciona, pero no hubo conexión con el servicio de voz de Google. Revisa internet.';
+  return 'El micrófono funciona, pero el reconocimiento de voz de Google no respondió. En Play Store actualiza las aplicaciones Google y Servicios de voz de Google, y en sus permisos activa el micrófono. Mientras tanto puedes dictar con el micrófono del teclado.';
+}
+
+$('revision-mandar').addEventListener('click', async () => {
+  try {
+    if (navigator.share) await navigator.share({ title: 'Revisión del micrófono', text: informe });
+    else {
+      await navigator.clipboard.writeText(informe);
+      $('revision-texto').textContent = 'Resultado copiado.';
+    }
+  } catch { /* cerró el menú de compartir */ }
+});
+
 let instalador = null;
 window.addEventListener('beforeinstallprompt', (ev) => {
   ev.preventDefault();
@@ -410,7 +514,7 @@ document.addEventListener('visibilitychange', () => {
     turno++;
     voz.dejarDeEscuchar();
     voz.callar();
-    modo('quieto');
+    if (document.body.dataset.modo !== 'quieto') alReposo();
   } else {
     // Por si la lista cambió en otra pestaña, o pasó la medianoche.
     const d = leer();
