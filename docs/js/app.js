@@ -1,0 +1,435 @@
+// Pantalla: une el micrófono, el asistente y lo guardado en el teléfono.
+import { procesar, tocar, estadoInicial, pendientes, entregadas, sumar, plata, ordenar, decirFecha, diasHasta, deQuien } from './asistente.js';
+import { colorDe } from './entender.js';
+import { mayuscula } from './texto.js';
+import * as voz from './voz.js';
+
+const $ = (id) => document.getElementById(id);
+const CLAVE = 'mis-costuras';
+
+// ---------- Guardado en el teléfono ----------
+
+function leer() {
+  try {
+    const d = JSON.parse(localStorage.getItem(CLAVE));
+    if (Array.isArray(d?.estado?.costuras)) return d;
+  } catch { /* nada guardado todavía */ }
+  return null;
+}
+const guardado = leer();
+let estado = { ...estadoInicial(), ...guardado?.estado };
+let respuesta = null;
+let ajustes = { voz: true, ...guardado?.ajustes };
+let vista = 'pendientes';
+
+function guardar() {
+  try {
+    localStorage.setItem(CLAVE, JSON.stringify({ estado, ajustes, respuesta: estado.pend ? respuesta : null }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ---------- Dibujar ----------
+
+function el(tag, props = {}, ...hijos) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...hijos.filter((h) => h !== null));
+  return e;
+}
+
+const SVG = 'http://www.w3.org/2000/svg';
+// Cuadrado cortado con tijera zigzag.
+const ZIGZAG = (() => {
+  const [a, b, n] = [5, 47, 7];
+  const p = (b - a) / n;
+  const pts = [];
+  const lado = (f) => { for (let i = 0; i < n; i++) pts.push(f(i * p, 0), f(i * p + p / 2, 3.4)); };
+  lado((t, s) => [a + t, a - s]);
+  lado((t, s) => [b + s, a + t]);
+  lado((t, s) => [b - t, b + s]);
+  lado((t, s) => [a - s, b - t]);
+  return `M${pts.map((q) => q.map((v) => v.toFixed(1)).join(' ')).join('L')}Z`;
+})();
+function retazo(prenda) {
+  const color = colorDe(prenda);
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 52 52');
+  svg.setAttribute('aria-hidden', 'true');
+  const claro = color && parseInt(color.slice(1, 3), 16) + parseInt(color.slice(3, 5), 16) + parseInt(color.slice(5, 7), 16) > 560;
+  svg.setAttribute('class', `retazo${color ? (claro ? ' claro' : '') : ' sin-color'}`);
+  for (const [clase, d, relleno] of [['', ZIGZAG, color ?? '#e3e8f1'], ['hilos', 'M8 18L18 8M8 30L30 8M8 42L42 8M14 46L46 14M26 46L46 26M38 46L46 38', 'none']]) {
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('fill', relleno);
+    if (clase) path.setAttribute('class', clase);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function fila(c, ahora) {
+  let nota = null;
+  if (c.entregada) {
+    const d = new Date(c.entregada);
+    nota = el('span', { className: 'para', textContent: `Entregada el ${d.getDate()} de ${d.toLocaleDateString('es-CL', { month: 'long' })}` });
+  } else if (c.para) {
+    const n = diasHasta(c.para, ahora);
+    nota = el('span', { className: `para${n <= 1 ? ' apura' : ''}`, textContent: n < 0 ? `Atrasada, era para ${decirFecha(c.para, ahora)}` : `Para ${decirFecha(c.para, ahora)}` });
+  }
+  const boton = el('button', { type: 'button', className: `costura${respuesta?.resalta.includes(c.id) ? ' resalta' : ''}` },
+    retazo(c.prenda),
+    el('span', { className: 'prenda', textContent: mayuscula(c.prenda) }),
+    el('span', { className: `precio${c.precio === null ? ' falta' : ''}`, textContent: c.precio === null ? 'Sin precio' : plata(c.precio) }),
+    el('span', { className: 'arreglo', textContent: mayuscula(c.arreglo) }),
+    el('span', { className: 'cliente', textContent: c.cliente }),
+    nota);
+  boton.addEventListener('click', () => abrirDetalle(c.id));
+  return el('li', {}, boton);
+}
+
+const contar = (n) => (n === 1 ? '1 costura' : `${n} costuras`);
+const total = (cs, titulo) => el('div', { className: 'total' }, el('span', { textContent: titulo }), el('strong', { textContent: plata(sumar(cs)) }));
+
+function pintarLista() {
+  const ahora = new Date();
+  const cs = pendientes(estado);
+  $('tab-pendientes').textContent = cs.length ? `Por hacer (${cs.length})` : 'Por hacer';
+  for (const v of ['pendientes', 'entregadas']) $(`tab-${v}`).setAttribute('aria-selected', String(v === vista));
+  $('contenido').setAttribute('aria-labelledby', `tab-${vista}`);
+
+  const partes = [];
+  if (vista === 'pendientes') {
+    if (cs.length) partes.push(total(cs, contar(cs.length)), el('ul', { className: 'costuras' }, ...ordenar(cs).map((c) => fila(c, ahora))));
+    else partes.push(el('div', { className: 'vacio' },
+      el('p', { textContent: 'No hay costuras por hacer.' }),
+      el('p', {}, 'Toca el botón amarillo y di, por ejemplo: ', el('q', { textContent: 'Llegó la señora Claudia con un pantalón para hacerle la basta' }))));
+  } else {
+    const hechas = entregadas(estado).sort((a, b) => b.entregada.localeCompare(a.entregada));
+    if (!hechas.length) partes.push(el('div', { className: 'vacio' }, el('p', { textContent: 'Aquí van quedando las costuras que entregas y lo que ganaste cada mes.' })));
+    const meses = Map.groupBy ? Map.groupBy(hechas, (c) => mesDe(c)) : agrupar(hechas);
+    for (const [mes, lista] of meses) partes.push(total(lista, `${mes}, ${contar(lista.length)}`), el('ul', { className: 'costuras' }, ...lista.map((c) => fila(c, ahora))));
+  }
+  $('contenido').replaceChildren(...partes);
+}
+const mesDe = (c) => {
+  const d = new Date(c.entregada);
+  return mayuscula(d.toLocaleDateString('es-CL', { month: 'long' })) + (d.getFullYear() === new Date().getFullYear() ? '' : ` ${d.getFullYear()}`);
+};
+function agrupar(cs) {
+  const m = new Map();
+  for (const c of cs) m.set(mesDe(c), [...(m.get(mesDe(c)) ?? []), c]);
+  return m;
+}
+
+function pintarFrase(texto, escuchado = null) {
+  $('frase').textContent = texto;
+  $('dicho').scrollTop = 0;
+  $('frase').classList.toggle('larga', texto.length > 95);
+  $('escuchado').hidden = !escuchado;
+  $('escuchado').textContent = escuchado ? `Te escuché: “${escuchado}”` : '';
+}
+
+const INICIO = [
+  { texto: 'Llegó una costura', dice: 'anota una costura' },
+  { texto: 'Entregué una costura', dice: 'entregué una costura' },
+  { texto: '¿Qué tengo pendiente?', dice: 'qué tengo pendiente' },
+];
+function pintarOpciones(opciones, porVoz = true) {
+  const lista = [...opciones];
+  let alInicio = false;
+  // Al preguntar el precio la costura ya quedó anotada: ahí no hay nada que cancelar, pero sí se puede deshacer.
+  if (estado.pend && estado.pend.tipo !== 'precio') lista.push({ texto: 'Cancelar', cancelar: true });
+  else if (estado.previo && (estado.pend || (respuesta?.hecho && respuesta.hecho !== 'deshecho'))) lista.push({ texto: 'Deshacer', dice: 'deshacer' });
+  else if (!lista.length) alInicio = Boolean(lista.push(...INICIO));
+  $('opciones').classList.toggle('en-fila', alInicio);
+  $('opciones').classList.toggle('anchas', !alInicio && lista.some((o) => o.texto.length > 26));
+  $('opciones').replaceChildren(...lista.map((o) => {
+    const b = el('button', { type: 'button', textContent: o.texto });
+    b.addEventListener('click', () => (o.cancelar ? responder(tocar.soltarPregunta(estado), { seguir: false }) : atender(o.dice, { seguir: porVoz })));
+    return b;
+  }));
+}
+
+function saludo() {
+  const ahora = new Date();
+  const h = ahora.getHours();
+  const hola = h < 12 ? 'Buenos días' : h < 20 ? 'Buenas tardes' : 'Buenas noches';
+  const cs = pendientes(estado).filter((c) => c.para);
+  const atrasadas = cs.filter((c) => diasHasta(c.para, ahora) < 0).length;
+  const hoy = cs.filter((c) => diasHasta(c.para, ahora) === 0).length;
+  if (hoy) return `${hola}. Hoy tienes que entregar ${contar(hoy)}.`;
+  if (atrasadas) return `${hola}. Tienes ${contar(atrasadas)} ${atrasadas === 1 ? 'atrasada' : 'atrasadas'}.`;
+  return `${hola}. ¿Qué anotamos?`;
+}
+
+function modo(m) {
+  document.body.dataset.modo = m;
+  $('hablar-texto').textContent = { quieto: estado.pend ? 'Toca para responder' : 'Toca y habla', escuchando: 'Te escucho…', hablando: 'Toca para responder' }[m];
+}
+
+// ---------- Conversación ----------
+
+let turno = 0; // Cada acción nueva deja sin efecto lo que estaba en curso.
+
+async function responder(resultado, { escuchado = null, seguir = true } = {}) {
+  const mio = ++turno;
+  voz.dejarDeEscuchar();
+  ({ estado, respuesta } = resultado);
+  if (respuesta.hecho && respuesta.hecho !== 'entregada') vista = 'pendientes';
+  if (respuesta.resalta.length) vista = 'pendientes';
+  const bien = guardar();
+  if (!bien) respuesta = { ...respuesta, texto: `${respuesta.texto} Pero no pude guardarlo: el teléfono no tiene espacio.` };
+  pintarFrase(respuesta.texto, escuchado);
+  pintarOpciones(respuesta.opciones, seguir);
+  pintarLista();
+  if (respuesta.resalta.length) document.querySelector('.costura.resalta')?.scrollIntoView({ block: 'nearest' });
+  if (ajustes.voz) {
+    modo('hablando');
+    await voz.hablar(respuesta.habla);
+    if (mio !== turno) return;
+  }
+  modo('quieto');
+  if (respuesta.escuchar && seguir && voz.puedeOir) oir({ siguiendo: true });
+}
+
+const atender = (texto, op = {}) => responder(procesar(estado, texto), op);
+
+const ERRORES = {
+  'not-allowed': 'No tengo permiso para usar el micrófono. Actívalo en los permisos de Chrome, o toca Escribir.',
+  'service-not-allowed': 'No tengo permiso para usar el micrófono. Actívalo en los permisos de Chrome, o toca Escribir.',
+  'audio-capture': 'No encuentro el micrófono del teléfono. Puedes tocar Escribir.',
+  network: 'Sin internet no puedo entender la voz. Puedes tocar Escribir y anotar igual.',
+  'no-speech': 'No te escuché. Toca el botón y háblame de nuevo.',
+};
+
+async function oir({ siguiendo = false } = {}) {
+  if (!voz.puedeOir) {
+    pintarFrase('Este navegador no reconoce la voz. Abre la aplicación con Chrome, o anota escribiendo.');
+    mostrarEscribir(true);
+    return;
+  }
+  const mio = ++turno;
+  voz.callar();
+  modo('escuchando');
+  navigator.vibrate?.(35);
+  const pregunta = $('frase').textContent;
+  if (!siguiendo) {
+    if (!estado.pend) pintarFrase('Te escucho…');
+    $('opciones').replaceChildren();
+    if (estado.pend) pintarOpciones(respuesta?.opciones ?? []);
+  }
+  const { texto, error } = await voz.escuchar((t) => mio === turno && pintarFrase(t));
+  if (mio !== turno) return;
+  modo('quieto');
+  if (texto) return atender(texto, { escuchado: texto });
+  // Si no contestó una pregunta, la pregunta se queda en pantalla esperando.
+  if (error === 'aborted' || (error === 'no-speech' && estado.pend)) pintarFrase(estado.pend ? pregunta : saludo());
+  else pintarFrase(ERRORES[error] ?? ERRORES['no-speech']);
+  pintarOpciones(estado.pend ? respuesta?.opciones ?? [] : []);
+  if (error in ERRORES && error !== 'no-speech') mostrarEscribir(true, false);
+}
+
+$('hablar').addEventListener('click', () => {
+  if (document.body.dataset.modo === 'escuchando') voz.terminarDeEscuchar();
+  else oir();
+});
+
+function mostrarEscribir(ver, enfocar = true) {
+  $('escribir').hidden = !ver;
+  $('abrir-escribir').setAttribute('aria-expanded', String(ver));
+  if (ver && enfocar) $('texto').focus();
+}
+$('abrir-escribir').addEventListener('click', () => mostrarEscribir($('escribir').hidden));
+$('escribir').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const texto = $('texto').value.trim();
+  if (!texto) return;
+  $('texto').value = '';
+  atender(texto, { seguir: false });
+});
+
+// ---------- Pestañas ----------
+
+for (const v of ['pendientes', 'entregadas']) {
+  $(`tab-${v}`).addEventListener('click', () => {
+    vista = v;
+    pintarLista();
+    $('lista').scrollTop = 0;
+  });
+}
+
+// ---------- Ver y cambiar una costura ----------
+
+let abierta = null;
+const soloNumero = (s) => {
+  const n = s.replace(/\D/g, '').slice(0, 8);
+  return n ? Number(n) : null;
+};
+
+function abrirDetalle(id) {
+  const c = estado.costuras.find((x) => x.id === id);
+  abierta = id;
+  $('detalle-titulo').textContent = `${mayuscula(c.prenda)} ${deQuien(c.cliente)}`;
+  $('d-precio').value = c.precio === null ? '' : plata(c.precio).slice(1);
+  $('d-cliente').value = c.cliente;
+  $('d-prenda').value = c.prenda;
+  $('d-arreglo').value = c.arreglo;
+  $('d-para').value = c.para ?? '';
+  $('d-entregar').hidden = Boolean(c.entregada);
+  $('d-devolver').hidden = !c.entregada;
+  $('d-borrar').classList.remove('seguro');
+  $('d-borrar').textContent = 'Borrar costura';
+  $('detalle').showModal();
+  $('detalle').scrollTop = 0;
+  $('detalle-titulo').focus?.();
+}
+const cambios = () => ({
+  precio: soloNumero($('d-precio').value),
+  cliente: $('d-cliente').value.trim(),
+  prenda: $('d-prenda').value.trim(),
+  arreglo: $('d-arreglo').value.trim(),
+  para: $('d-para').value || null,
+});
+$('d-precio').addEventListener('input', () => {
+  const n = soloNumero($('d-precio').value);
+  $('d-precio').value = n === null ? '' : plata(n).slice(1);
+});
+$('detalle-form').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  $('detalle').close();
+  const eraEntregada = estado.costuras.find((c) => c.id === abierta).entregada;
+  responder(tocar.editar(estado, abierta, cambios()), { seguir: false });
+  if (eraEntregada) { vista = 'entregadas'; pintarLista(); }
+});
+$('d-entregar').addEventListener('click', () => {
+  if (!$('detalle-form').reportValidity()) return;
+  $('detalle').close();
+  responder(tocar.entregar(estado, abierta, new Date(), cambios()));
+});
+$('d-devolver').addEventListener('click', () => {
+  $('detalle').close();
+  responder(tocar.devolver(estado, abierta));
+});
+$('d-borrar').addEventListener('click', (ev) => {
+  const b = ev.currentTarget;
+  if (!b.classList.contains('seguro')) {
+    b.classList.add('seguro');
+    b.textContent = '¿Segura? Toca otra vez para borrar';
+    return;
+  }
+  $('detalle').close();
+  responder(tocar.borrar(estado, abierta));
+});
+
+for (const d of document.querySelectorAll('.hoja')) {
+  d.querySelector('[data-cerrar]').addEventListener('click', () => d.close());
+  d.addEventListener('click', (ev) => { if (ev.target === d) d.close(); });
+}
+
+// ---------- Más ----------
+
+$('abrir-mas').addEventListener('click', () => {
+  $('con-voz').checked = ajustes.voz;
+  $('aviso-respaldo').textContent = '';
+  $('mas').showModal();
+  $('mas').scrollTop = 0;
+});
+$('con-voz').addEventListener('change', (ev) => {
+  ajustes = { ...ajustes, voz: ev.target.checked };
+  if (!ajustes.voz) voz.callar();
+  guardar();
+});
+
+let instalador = null;
+window.addEventListener('beforeinstallprompt', (ev) => {
+  ev.preventDefault();
+  instalador = ev;
+  $('instalar').hidden = false;
+});
+$('instalar').addEventListener('click', async () => {
+  await instalador?.prompt();
+  instalador = null;
+  $('instalar').hidden = true;
+});
+
+$('respaldar').addEventListener('click', async () => {
+  const dia = new Date().toLocaleDateString('sv-SE');
+  // Extensión .txt porque WhatsApp y otras aplicaciones no aceptan compartir .json.
+  const archivo = new File([JSON.stringify({ app: CLAVE, fecha: dia, costuras: estado.costuras, sig: estado.sig })], `costuras-${dia}.txt`, { type: 'text/plain' });
+  try {
+    if (navigator.canShare?.({ files: [archivo] })) await navigator.share({ files: [archivo], title: 'Respaldo de mis costuras' });
+    else {
+      const url = URL.createObjectURL(archivo);
+      el('a', { href: url, download: archivo.name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+    $('aviso-respaldo').textContent = 'Respaldo listo.';
+  } catch (e) {
+    if (e.name !== 'AbortError') $('aviso-respaldo').textContent = 'No se pudo mandar el respaldo. Intenta otra vez.';
+  }
+});
+$('recuperar').addEventListener('click', () => $('archivo').click());
+$('archivo').addEventListener('change', async (ev) => {
+  const [archivo] = ev.target.files;
+  ev.target.value = '';
+  if (!archivo) return;
+  let costuras;
+  try {
+    costuras = limpiarRespaldo(JSON.parse(await archivo.text()));
+  } catch {
+    $('aviso-respaldo').textContent = 'Ese archivo no es un respaldo de Mis costuras. Busca uno que se llame “costuras” con una fecha.';
+    return;
+  }
+  if (estado.costuras.length && !confirm(`El respaldo tiene ${contar(costuras.length)}. Va a reemplazar las ${estado.costuras.length} que hay ahora. ¿Seguir?`)) return;
+  const previo = estado.costuras;
+  $('mas').close();
+  responder({
+    estado: { ...estadoInicial(), costuras, sig: Math.max(0, ...costuras.map((c) => c.id)) + 1, previo },
+    respuesta: { texto: `Listo, recuperé ${contar(costuras.length)}.`, habla: `Listo, recuperé ${contar(costuras.length)}.`, opciones: [], escuchar: false, resalta: [], hecho: 'recuperado' },
+  }, { seguir: false });
+});
+function limpiarRespaldo(d) {
+  if (d?.app !== CLAVE || !Array.isArray(d.costuras)) throw new Error('no es un respaldo');
+  return d.costuras.map((c, i) => {
+    if (![c.cliente, c.prenda, c.arreglo, c.llego].every((x) => typeof x === 'string')) throw new Error('respaldo dañado');
+    return {
+      id: i + 1, cliente: c.cliente, prenda: c.prenda, arreglo: c.arreglo,
+      precio: Number.isFinite(c.precio) ? c.precio : null,
+      para: /^\d{4}-\d\d-\d\d$/.test(c.para) ? c.para : null,
+      llego: c.llego, entregada: typeof c.entregada === 'string' ? c.entregada : null,
+    };
+  });
+}
+
+// ---------- Partida ----------
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    turno++;
+    voz.dejarDeEscuchar();
+    voz.callar();
+    modo('quieto');
+  } else {
+    // Por si la lista cambió en otra pestaña, o pasó la medianoche.
+    const d = leer();
+    if (d) estado = { ...estadoInicial(), ...d.estado };
+    if (!estado.pend && !respuesta?.hecho) pintarFrase(saludo());
+    pintarLista();
+  }
+});
+
+if (estado.pend && guardado?.respuesta) {
+  respuesta = guardado.respuesta;
+  pintarFrase(respuesta.texto);
+} else {
+  estado.pend = null;
+  pintarFrase(saludo());
+}
+pintarOpciones(respuesta?.opciones ?? []);
+pintarLista();
+modo('quieto');
+
+navigator.storage?.persist?.();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

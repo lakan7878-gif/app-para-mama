@@ -1,0 +1,10 @@
+{
+  "name": "mis-costuras",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "App de celular por voz para llevar las costuras de un taller en casa",
+  "scripts": {
+    "test": "node --test pruebas/"
+  }
+}
