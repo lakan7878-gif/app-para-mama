@@ -1,7 +1,7 @@
 // Deja la aplicación guardada en el teléfono para que abra aunque no haya internet.
 // Con internet usa siempre la versión más nueva.
 const CAJA = 'mis-costuras-1';
-const ARCHIVOS = ['./', 'estilo.css', 'manifest.webmanifest', 'js/app.js', 'js/asistente.js', 'js/entender.js', 'js/texto.js', 'js/voz.js',
+const ARCHIVOS = ['./', 'estilo.css', 'manifest.webmanifest', 'js/app.js', 'js/asistente.js', 'js/charla.js', 'js/cuentas.js', 'js/entender.js', 'js/frases.js', 'js/texto.js', 'js/voz.js',
   'iconos/icono-192.png', 'iconos/icono-512.png'];
 
 self.addEventListener('install', (ev) => {

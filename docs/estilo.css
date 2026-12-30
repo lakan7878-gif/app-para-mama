@@ -114,10 +114,18 @@ button { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-colo
 .costura .prenda { font-size: 1.15rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .costura .precio { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .costura .precio.falta { font-size: 1rem; font-weight: 500; color: var(--tinta-suave); }
-.costura .arreglo, .costura .cliente, .costura .para { grid-column: 2 / -1; overflow-wrap: anywhere; }
-.costura .cliente { color: var(--tinta-suave); }
+.costura .arreglo, .costura .cliente, .costura .llego, .costura .para { grid-column: 2 / -1; overflow-wrap: anywhere; }
+.costura .cliente { font-weight: 500; }
+.costura .llego { color: var(--tinta-suave); }
 .costura .para { font-weight: 600; }
 .costura .para.apura { color: var(--alfiler); }
+
+.juntas { position: relative; }
+.juntas ul { list-style: none; padding: 0; }
+/* Un hilo une los retazos de las prendas que van en un solo precio. */
+.juntas::before { content: ""; position: absolute; left: .5rem; top: 1rem; bottom: 1rem; border-left: 3px dashed var(--hilo-hondo); }
+.por-todo { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .1rem 1.1rem .85rem 5.05rem; font-weight: 500; }
+.por-todo strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
 
 .vacio { padding: 1.4rem 1.3rem; font-size: 1.1rem; color: var(--tinta-suave); }
 .vacio p + p { margin-top: .6rem; }
@@ -201,7 +209,11 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .campo input:focus, .campo textarea:focus { outline: 3px solid var(--hilo); outline-offset: 0; border-color: var(--mezclilla); }
 .con-signo { position: relative; }
 .con-signo span { position: absolute; left: .9rem; top: 50%; translate: 0 -50%; font-size: 1.6rem; font-weight: 700; }
+.desde { color: var(--tinta-suave); margin: -.3rem 0 .8rem; }
+.desde:empty { display: none; }
 .campo-precio { margin-top: .2rem; }
+.campo .casilla { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .8rem; min-height: 3rem; margin: .5rem 0 0; color: var(--tinta); }
+.campo .casilla input { width: 1.7rem; height: 1.7rem; min-height: 0; accent-color: var(--mezclilla); }
 .campo-precio input { padding-left: 2.3rem; font-size: 1.6rem; font-weight: 700; min-height: 3.8rem; }
 .campo-precio input::placeholder { font-weight: 500; color: #67728f; }
 .principal, .secundario, .peligro { display: block; width: 100%; min-height: 3.5rem; margin-top: 1rem; padding: .5rem 1rem; border-radius: .5rem; font-weight: 700; }
@@ -212,6 +224,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .ejemplos dt { margin-top: 1rem; font-weight: 700; }
 .ejemplos dt:first-child { margin-top: 0; }
 .ejemplos dd { margin: .3rem 0 0; padding-left: .8rem; border-left: 3px dashed var(--hilo-hondo); }
+.ejemplos .nota { border: 0; padding-left: 0; margin-top: .6rem; }
 .interruptor { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.2rem; }
 .interruptor input { appearance: none; flex: none; width: 3.6rem; height: 2.1rem; border-radius: 2rem; background: #8b97b3; position: relative; transition: background .15s; cursor: pointer; }
 .interruptor input::after { content: ""; position: absolute; inset: .25rem auto auto .25rem; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--tiza); transition: translate .15s; }
@@ -226,6 +239,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 @media (max-height: 700px) {
   .boton { width: 5.2rem; height: 5.2rem; }
   .frase { font-size: 1.3rem; }
+}
+@media (max-width: 340px) {
+  .opciones.en-fila button { padding-inline: .15rem; font-size: .88rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

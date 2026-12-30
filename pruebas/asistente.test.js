@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { estadoInicial, procesar, pendientes, entregadas, tocar } from '../docs/js/asistente.js';
+import { estadoInicial, procesar, tocar } from '../docs/js/asistente.js';
+import { pendientes, entregadas, sumar, ganado, cobrado } from '../docs/js/cuentas.js';
 
 const hoy = new Date(2026, 11, 29, 10);
 function charla(...frases) {
@@ -91,7 +92,8 @@ test('corrige lo recién anotado', () => {
 });
 
 test('varias prendas: pregunta el precio de cada una', () => {
-  assert.deepEqual(charla('llegó la señora Marta con un pantalón para hacerle la basta y una blusa blanca para cambiarle los botones', '4 mil', '3500').lista, ['Señora Marta|pantalón|hacer la basta|4000', 'Señora Marta|blusa blanca|cambiar los botones|3500']);
+  assert.deepEqual(charla('llegó la señora Marta con un pantalón para hacerle la basta y una blusa blanca para cambiarle los botones', 'el pantalón 4 mil', '3500').lista, ['Señora Marta|pantalón|hacer la basta|4000', 'Señora Marta|blusa blanca|cambiar los botones|3500']);
+  assert.deepEqual(charla('llegó la señora Marta con un pantalón para basta y una blusa para achicar', '4 mil y 3500').lista, ['Señora Marta|pantalón|hacer la basta|4000', 'Señora Marta|blusa|achicar|3500']);
 });
 
 test('precio por unidad se guarda como total', () => {
@@ -169,11 +171,194 @@ test('al confirmar puede decir que era otra', () => {
 });
 
 test('ninguna frase rara lo hace fallar', () => {
-  const raras = ['', '   ', '¿?', 'y', 'de', 'la', '$', '5', 'señora', 'la señora', 'entregué', 'precio', 'todas', 'sí', 'no', 'un', 'con con con', 'mil', 'cada uno', 'para el', 'para el 99', 'de la señora', 'el', 'borra', 'color', 'para'];
-  const inicios = [[], ['anota una costura'], ['señora Juanita trajo un polerón verde'], ['la señora Juanita trajo un arreglo de cierre'], ['llegó Ana con una falda para basta'],
+  const raras = ['hola', 'cambia el nombre', 'cambia el nombre a', 'te equivocaste', 'las tres cosas', '15 mil por todo', 'desde cuándo', 'corregir algo', 'el precio', 'ayer', 'hace', 'llegó el', '', '   ', '¿?', 'y', 'de', 'la', '$', '5', 'señora', 'la señora', 'entregué', 'precio', 'todas', 'sí', 'no', 'un', 'con con con', 'mil', 'cada uno', 'para el', 'para el 99', 'de la señora', 'el', 'borra', 'color', 'para'];
+  const inicios = [[], ['llegó Ana con una falda para basta y una blusa para achicar, 3 mil'], ['llegó Ana con una falda para basta y una blusa para achicar 3 mil las dos', 'corregir algo'], ['anota una costura'], ['señora Juanita trajo un polerón verde'], ['la señora Juanita trajo un arreglo de cierre'], ['llegó Ana con una falda para basta'],
     ['llegó Ana con una falda para basta 3 mil', 'llegó Ana con un pantalón para basta 3 mil', 'entregué lo de Ana'], ['llegó Ana con una falda para basta 3 mil', 'borra lo de Ana'], ['llegó Ana con una falda para basta 3 mil', 'llegó Eva con una falda para basta 3 mil', 'entregué una costura']];
   for (const i of inicios) for (const x of raras) for (const y of raras) {
     const { r } = charla(...i, x, y);
     assert.ok(r.texto && r.habla && !/undefined|null|NaN/.test(r.texto + r.habla), `${i} / ${x} / ${y}: ${r.texto}`);
   }
+});
+
+// ---------- Nombres completos ----------
+
+const cliente = (...frases) => pendientes(charla(...frases).e).map((c) => c.cliente);
+
+test('guarda de quién es amigo, hija o vecina', () => {
+  for (const [dicho, nombre] of [
+    ['el amigo del señor Claudio', 'Amigo del señor Claudio'],
+    ['un amigo de don Claudio', 'Amigo de don Claudio'],
+    ['la hija de la señora Rosa', 'Hija de la señora Rosa'],
+    ['la mamá de la Javiera', 'Mamá de la Javiera'],
+    ['la amiga de mi hermana', 'Amiga de mi hermana'],
+    ['la vecina del frente', 'Vecina del frente'],
+    ['Pedro el amigo de don Claudio', 'Pedro, amigo de don Claudio'],
+  ]) assert.deepEqual(cliente(`llegó ${dicho} con un pantalón para basta 5 mil`), [nombre]);
+  assert.deepEqual(cliente('anota un pantalón para basta', 'es del amigo del señor Claudio'), ['Amigo del señor Claudio']);
+  assert.deepEqual(cliente('anota un pantalón para basta', 'de la señora que vende pan en la feria'), ['Señora que vende pan en la feria']);
+});
+
+test('el señor Claudio, su amigo y el amigo de otro no se confunden', () => {
+  const base = ['llegó el señor Claudio con una camisa para achicar 3 mil', 'llegó el amigo del señor Claudio con un pantalón para basta 4 mil', 'llegó el amigo de don Pedro con una chaqueta para achicar 9 mil'];
+  assert.match(charla(...base, 'cuánto me debe el señor Claudio').r.texto, /\$3\.000/);
+  assert.match(charla(...base, 'cuánto me debe el amigo del señor Claudio').r.texto, /\$4\.000/);
+  assert.deepEqual(cliente(...base, 'entregué lo del amigo del señor Claudio'), ['Señor Claudio', 'Amigo de don Pedro']);
+});
+
+test('si otra persona viene a buscarla, confirma de quién era', () => {
+  const frases = ['llegó la señora Rosa con un abrigo para achicar 9 mil', 'vino el marido de la señora Rosa a buscar el abrigo'];
+  assert.match(charla(...frases).r.texto, /¿Entregaste el abrigo de la señora Rosa\?/);
+  assert.deepEqual(charla(...frases, 'sí').lista, []);
+});
+
+// ---------- Un precio por varias prendas ----------
+
+const TRES = 'el amigo del señor Claudio trajo 2 pantalones y un polerón para achicar';
+const suma = (...frases) => sumar(pendientes(charla(...frases).e));
+
+test('15 mil por las tres cosas son 15 mil, no 30 mil', () => {
+  for (const f of ['son 15.000 pesos las 3 cosas', '15 mil', 'quince mil por todo', '15.000 en total', 'todo junto 15 mil']) assert.equal(suma(TRES, f), 15000, f);
+  assert.equal(suma(`${TRES}, son 15 mil las tres cosas`), 15000);
+  assert.match(charla(TRES, '15 mil las 3 cosas', 'cuánto me debe el amigo del señor Claudio').r.texto, /son \$15\.000/);
+});
+
+test('se puede arreglar después si quedó cobrando cada una', () => {
+  const mal = [TRES, 'los pantalones 15 mil y el polerón 15 mil'];
+  assert.equal(suma(...mal), 30000);
+  for (const f of ['no, son 15.000 las 3 cosas', 'son 15 mil en total, no cada uno', 'lo del amigo del señor Claudio son 15 mil por todo']) assert.equal(suma(...mal, f), 15000, f);
+  assert.equal(suma(...mal, 'llegó la señora Ana con una falda para basta 2 mil', 'lo del amigo del señor Claudio son 15 mil por todo'), 17000);
+});
+
+test('no adivina si el precio final es por todo o por la última prenda', () => {
+  const f = 'la señora Marta trajo un pantalón para basta y una blusa para achicar 6 mil';
+  assert.match(charla(f).r.texto, /¿Los \$6\.000 son por todo, o solo por la blusa\?/);
+  assert.equal(suma(f, 'por todo'), 6000);
+  assert.deepEqual(charla(f, 'solo por la blusa', '4 mil').lista, ['Señora Marta|pantalón|hacer la basta|4000', 'Señora Marta|blusa|achicar|6000']);
+  assert.equal(suma(f, 'cada una'), 12000);
+});
+
+test('al sacar una prenda del precio por todo, las demás quedan con el resto', () => {
+  const { e, r } = charla(TRES, '15 mil', 'el polerón son 5 mil');
+  assert.equal(sumar(pendientes(e)), 15000);
+  assert.match(r.texto, /polerón .* queda en \$5\.000\. Los 2 pantalones quedan en \$10\.000/);
+});
+
+test('si entrega solo una parte, el total se gana al entregar lo último', () => {
+  const uno = charla(TRES, '15 mil', 'entregué los pantalones');
+  assert.match(uno.r.texto, /Todavía te queda el polerón/);
+  assert.equal(sumar(pendientes(uno.e)), 15000);
+  assert.equal(cobrado(uno.e, ganado(uno.e, hoy)), 0);
+  const dos = charla(TRES, '15 mil', 'entregué los pantalones', 'entregué el polerón');
+  assert.equal(cobrado(dos.e, ganado(dos.e, hoy)), 15000);
+  const todo = charla(TRES, '15 mil', 'entregué todo lo del amigo del señor Claudio');
+  assert.match(todo.r.texto, /Son \$15\.000/);
+});
+
+test('si se borra una prenda, el precio por todo queda en la otra', () => {
+  const { e } = charla(TRES, '15 mil', 'borra el polerón', 'sí');
+  assert.deepEqual(e.costuras.map((c) => [c.precio, c.junto]), [[15000, null]]);
+});
+
+test('deshacer el precio no borra la costura', () => {
+  assert.equal(charla(TRES, '15 mil', 'deshacer').lista.length, 2);
+  assert.equal(suma(TRES, '15 mil', 'deshacer'), 0);
+  assert.equal(charla(TRES, 'deshacer').lista.length, 0);
+});
+
+// ---------- Corregir ----------
+
+test('corrige el nombre hablando', () => {
+  const base = ['llegó un amigo con un pantalón para basta', '5 mil'];
+  for (const f of ['cambia el nombre de amigo a amigo de don Claudio', 'cambia el nombre a amigo de don Claudio', 'no, es amigo de don Claudio', 'el nombre es amigo de don Claudio', 'ponle amigo de don Claudio', 'te equivocaste, es amigo de don Claudio', 'cámbiale el nombre al amigo por amigo de don Claudio']) {
+    assert.deepEqual(charla(...base, f).lista, ['Amigo de don Claudio|pantalón|hacer la basta|5000'], f);
+  }
+  assert.deepEqual(charla(...base, 'cámbiale el nombre al amigo', 'amigo de don Claudio').lista, ['Amigo de don Claudio|pantalón|hacer la basta|5000']);
+  assert.deepEqual(charla('llegó un amigo con un pantalón para basta', 'es el amigo de don Claudio', '5 mil').lista, ['Amigo de don Claudio|pantalón|hacer la basta|5000']);
+});
+
+test('corrige prenda, arreglo, precio y fecha', () => {
+  const base = ['llegó la señora Ana con una falda para basta', '3 mil'];
+  assert.deepEqual(charla(...base, 'te equivocaste', 'la prenda', 'un vestido rojo').lista, ['Señora Ana|vestido rojo|hacer la basta|3000']);
+  assert.deepEqual(charla(...base, 'está mal el arreglo', 'cambiar el cierre').lista, ['Señora Ana|falda|cambiar el cierre|3000']);
+  assert.deepEqual(charla(...base, 'cambia el precio a 8 mil').lista, ['Señora Ana|falda|hacer la basta|8000']);
+  assert.deepEqual(charla(...base, 'no, son 4 mil').lista, ['Señora Ana|falda|hacer la basta|4000']);
+  assert.deepEqual(charla('llegó la señora Ana con una falda para basta', 'no, no es una falda, es un vestido', '3 mil').lista, ['Señora Ana|vestido|hacer la basta|3000']);
+  assert.equal(charla(...base, 'cambia la fecha de entrega al viernes').e.costuras[0].para, '2027-01-01');
+});
+
+test('corrige una costura que no es la última', () => {
+  const base = ['llegó la señora Ana con una falda para basta 3 mil', 'llegó la señora Eva con un pantalón para basta 2 mil'];
+  assert.deepEqual(cliente(...base, 'cambia el nombre de la señora Ana a Ana María'), ['Ana María', 'Señora Eva']);
+  assert.deepEqual(charla(...base, 'corrige lo de la señora Ana', 'el precio', '9 mil').lista[0], 'Señora Ana|falda|hacer la basta|9000');
+});
+
+test('"cambiar el cierre" es un arreglo, no una corrección', () => {
+  assert.deepEqual(charla('llegó la señora Ana con una falda para basta 3 mil', 'cambiar el cierre de un polerón de la señora Eva 4 mil').lista.at(-1), 'Señora Eva|polerón|cambiar el cierre|4000');
+});
+
+// ---------- Desde cuándo ----------
+
+test('guarda y dice desde cuándo tiene la costura', () => {
+  const dia = (...f) => charla(...f).e.costuras[0].llego.slice(0, 10);
+  assert.equal(dia('ayer llegó la señora Ana con una falda para basta 3 mil'), '2026-12-28');
+  assert.equal(dia('llegó la señora Ana hace 5 días con una falda para basta 3 mil'), '2026-12-24');
+  assert.equal(dia('llegó el lunes la señora Ana con una falda para basta 3 mil para el viernes'), '2026-12-28');
+  assert.equal(dia('llegó la señora Ana con una falda para basta 3 mil', 'no, llegó hace 3 días'), '2026-12-26');
+  const base = ['llegó la señora Ana hace 5 días con una falda para basta 3 mil', 'llegó la señora Eva con un pantalón para basta 2 mil'];
+  assert.match(charla(...base, 'desde cuándo tengo la falda de la señora Ana').r.texto, /llegó el jueves 24 de diciembre, hace 5 días/);
+  assert.match(charla(...base, 'cuándo llegó lo de la señora Eva').r.texto, /llegó hoy/);
+  assert.match(charla(...base, 'cuál es la más antigua').r.texto, /falda de la señora Ana/);
+  assert.match(charla(...base, 'qué llegó hoy').r.texto, /Hoy llegó 1 costura\. Pantalón de la señora Eva/);
+});
+
+// ---------- Conversación ----------
+
+test('contesta cuando le conversan', () => {
+  for (const [f, re] of [['hola, ¿cómo estás?', /Hola.*[Bb]ien/], ['buenos días', /Buenos días/], ['gracias', /De nada|gusto/], ['chao', /Chao|Hasta luego/], ['cuéntame un chiste', /\?/], ['estoy cansada', /cansa|trabajado/], ['qué día es hoy', /martes 29 de diciembre/]]) {
+    const { r, lista } = charla(f);
+    assert.match(r.texto, re, f);
+    assert.deepEqual(lista, []);
+  }
+  assert.match(charla('hola, ¿cómo estás?', 'bien, ¿y tú?').r.texto, /alegro/);
+  assert.match(charla('hola, llegó la señora Ana con una falda para basta 3 mil').r.texto, /^¡Hola! Listo, anoté/);
+});
+
+test('si le conversan en medio de una pregunta, contesta y sigue', () => {
+  const { r, e } = charla('anota una costura', 'hola, ¿cómo estás?');
+  assert.match(r.texto, /bien.*nombre, por favor\?/i);
+  assert.equal(e.pend.campo, 'cliente');
+  assert.deepEqual(charla('anota una costura', 'hola, ¿cómo estás?', 'la señora Ana', 'un vestido', 'gracias', 'la basta', 'hola', '5 mil').lista, ['Señora Ana|vestido|hacer la basta|5000']);
+});
+
+test('lo que no es de costuras no queda anotado', () => {
+  for (const f of ['¿cómo se hace una torta?', '¿qué me recomiendas para comer?', 'me duele la espalda', 'estoy un poco cansada']) assert.equal(charla(f).e.pend, null, f);
+});
+
+test('"no, gracias" al precio sigue siendo un no', () => {
+  const { r, e } = charla('llegó la señora Ana con una falda para basta', 'no, gracias');
+  assert.match(r.texto, /sin precio/);
+  assert.equal(e.pend, null);
+});
+
+// ---------- A mano ----------
+
+test('editar a mano: nombre largo, y un solo precio para las que quedaron separadas', () => {
+  const { e } = charla(TRES, 'los pantalones 15 mil y el polerón 15 mil');
+  const [c] = e.costuras;
+  const datos = { precio: 15000, porTodo: true, cliente: c.cliente, prenda: c.prenda, arreglo: c.arreglo, desde: '2026-12-20', para: null };
+  const junto = tocar.editar(e, c.id, datos).estado;
+  assert.equal(sumar(pendientes(junto)), 15000);
+  assert.equal(junto.costuras[0].llego.slice(0, 10), '2026-12-20');
+  const aparte = tocar.editar(junto, c.id, { ...datos, porTodo: false, precio: 9000 }).estado;
+  assert.deepEqual(aparte.costuras.map((x) => x.precio), [9000, 6000]);
+
+  const renombrada = tocar.editar(e, c.id, { ...datos, porTodo: false, cliente: 'Amigo de don Claudio' });
+  assert.match(renombrada.respuesta.texto, /también a lo otro del amigo del señor Claudio: el polerón\?/);
+  assert.deepEqual(procesar(renombrada.estado, 'sí', hoy).estado.costuras.map((x) => x.cliente), ['Amigo de don Claudio', 'Amigo de don Claudio']);
+});
+
+test('lo guardado por la versión anterior sigue sirviendo', () => {
+  const viejo = { costuras: [{ id: 1, cliente: 'Amigo', prenda: 'pantalón', arreglo: 'hacer la basta', precio: 15000, para: null, llego: hoy.toISOString(), entregada: null }], sig: 2, pend: null, previo: null, ultima: 1 };
+  assert.equal(sumar(pendientes(viejo)), 15000);
+  assert.equal(procesar(viejo, 'cambia el nombre de amigo a amigo de don Claudio', hoy).estado.costuras[0].cliente, 'Amigo de don Claudio');
 });

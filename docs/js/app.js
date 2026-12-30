@@ -1,6 +1,8 @@
 // Pantalla: une el micrófono, el asistente y lo guardado en el teléfono.
-import { procesar, tocar, estadoInicial, pendientes, entregadas, sumar, plata, ordenar, decirFecha, diasHasta, deQuien } from './asistente.js';
-import { colorDe } from './entender.js';
+import { procesar, tocar, estadoInicial, companeras } from './asistente.js';
+import { pendientes, entregadas, sumar, cobrado, yaCobrada, delConjunto, ordenar } from './cuentas.js';
+import { plata, contar, contarPrendas, decirFecha, decirLlegada, diaDeLlegada, diasHasta, deQuien } from './frases.js';
+import { colorDe, aFecha } from './entender.js';
 import { mayuscula } from './texto.js';
 import * as voz from './voz.js';
 
@@ -70,27 +72,45 @@ function retazo(prenda) {
 }
 
 function fila(c, ahora) {
-  let nota = null;
-  if (c.entregada) {
-    const d = new Date(c.entregada);
-    nota = el('span', { className: 'para', textContent: `Entregada el ${d.getDate()} de ${d.toLocaleDateString('es-CL', { month: 'long' })}` });
-  } else if (c.para) {
+  const datos = [el('span', { className: 'llego', textContent: `Llegó ${decirLlegada(c, ahora, { corta: true })}` })];
+  if (c.entregada) datos.push(el('span', { className: 'para', textContent: `Entregada ${decirFecha(aFecha(new Date(c.entregada)), ahora)}` }));
+  else if (c.para) {
     const n = diasHasta(c.para, ahora);
-    nota = el('span', { className: `para${n <= 1 ? ' apura' : ''}`, textContent: n < 0 ? `Atrasada, era para ${decirFecha(c.para, ahora)}` : `Para ${decirFecha(c.para, ahora)}` });
+    datos.push(el('span', { className: `para${n <= 1 ? ' apura' : ''}`, textContent: n < 0 ? `Atrasada, era para ${decirFecha(c.para, ahora)}` : `Para ${decirFecha(c.para, ahora)}` }));
   }
   const boton = el('button', { type: 'button', className: `costura${respuesta?.resalta.includes(c.id) ? ' resalta' : ''}` },
     retazo(c.prenda),
     el('span', { className: 'prenda', textContent: mayuscula(c.prenda) }),
-    el('span', { className: `precio${c.precio === null ? ' falta' : ''}`, textContent: c.precio === null ? 'Sin precio' : plata(c.precio) }),
+    c.junto ? null : el('span', { className: `precio${c.precio === null ? ' falta' : ''}`, textContent: c.precio === null ? 'Sin precio' : plata(c.precio) }),
     el('span', { className: 'arreglo', textContent: mayuscula(c.arreglo) }),
     el('span', { className: 'cliente', textContent: c.cliente }),
-    nota);
+    ...datos);
   boton.addEventListener('click', () => abrirDetalle(c.id));
   return el('li', {}, boton);
 }
 
-const contar = (n) => (n === 1 ? '1 costura' : `${n} costuras`);
-const total = (cs, titulo) => el('div', { className: 'total' }, el('span', { textContent: titulo }), el('strong', { textContent: plata(sumar(cs)) }));
+// Las prendas que van en un solo precio se muestran cosidas juntas, con el precio una sola vez.
+function filas(cs, ahora) {
+  const salida = [];
+  const vistos = new Set();
+  for (const c of cs) {
+    if (!c.junto) salida.push(fila(c, ahora));
+    else if (!vistos.has(c.junto.id)) {
+      vistos.add(c.junto.id);
+      const aqui = cs.filter((x) => x.junto?.id === c.junto.id);
+      const todas = delConjunto(estado, c);
+      const seCuenta = !c.entregada || aqui.some((x) => yaCobrada(estado, x));
+      const faltan = todas.length - aqui.length;
+      const texto = !faltan ? `Las ${contarPrendas(todas)} juntas` : c.entregada && !seCuenta ? `Precio por ${contarPrendas(todas)}, se cuenta al entregar el resto` : `Por ${contarPrendas(todas)}, contando lo ya entregado`;
+      salida.push(el('li', { className: 'juntas' },
+        el('ul', {}, ...aqui.map((x) => fila(x, ahora))),
+        el('p', { className: 'por-todo' }, el('span', { textContent: texto }), el('strong', { textContent: plata(c.junto.total) }))));
+    }
+  }
+  return el('ul', { className: 'costuras' }, ...salida);
+}
+
+const total = (monto, titulo) => el('div', { className: 'total' }, el('span', { textContent: titulo }), el('strong', { textContent: plata(monto) }));
 
 function pintarLista() {
   const ahora = new Date();
@@ -101,7 +121,7 @@ function pintarLista() {
 
   const partes = [];
   if (vista === 'pendientes') {
-    if (cs.length) partes.push(total(cs, contar(cs.length)), el('ul', { className: 'costuras' }, ...ordenar(cs).map((c) => fila(c, ahora))));
+    if (cs.length) partes.push(total(sumar(cs), contar(cs.length)), filas(ordenar(cs), ahora));
     else partes.push(el('div', { className: 'vacio' },
       el('p', { textContent: 'No hay costuras por hacer.' }),
       el('p', {}, 'Toca el botón amarillo y di, por ejemplo: ', el('q', { textContent: 'Llegó la señora Claudia con un pantalón para hacerle la basta' }))));
@@ -109,7 +129,7 @@ function pintarLista() {
     const hechas = entregadas(estado).sort((a, b) => b.entregada.localeCompare(a.entregada));
     if (!hechas.length) partes.push(el('div', { className: 'vacio' }, el('p', { textContent: 'Aquí van quedando las costuras que entregas y lo que ganaste cada mes.' })));
     const meses = Map.groupBy ? Map.groupBy(hechas, (c) => mesDe(c)) : agrupar(hechas);
-    for (const [mes, lista] of meses) partes.push(total(lista, `${mes}, ${contar(lista.length)}`), el('ul', { className: 'costuras' }, ...lista.map((c) => fila(c, ahora))));
+    for (const [mes, lista] of meses) partes.push(total(cobrado(estado, lista), `${mes}, ${contar(lista.length)}`), filas(lista, ahora));
   }
   $('contenido').replaceChildren(...partes);
 }
@@ -143,11 +163,16 @@ function pintarOpciones(opciones, porVoz = true) {
   if (estado.pend && estado.pend.tipo !== 'precio') lista.push({ texto: 'Cancelar', cancelar: true });
   else if (estado.previo && (estado.pend || (respuesta?.hecho && respuesta.hecho !== 'deshecho'))) lista.push({ texto: 'Deshacer', dice: 'deshacer' });
   else if (!lista.length) alInicio = Boolean(lista.push(...INICIO));
+  // Siempre a mano para arreglar lo que quedó mal: una se abre para escribir, con varias pregunta cuál.
+  if (['anotada', 'precio', 'corregida'].includes(respuesta?.hecho) && (!estado.pend || estado.pend.tipo === 'precio') && respuesta.resalta.length) {
+    const [id, ...mas] = respuesta.resalta;
+    lista.push(mas.length ? { texto: 'Corregir', dice: 'corregir algo' } : { texto: 'Corregir', editar: id });
+  }
   $('opciones').classList.toggle('en-fila', alInicio);
   $('opciones').classList.toggle('anchas', !alInicio && lista.some((o) => o.texto.length > 26));
   $('opciones').replaceChildren(...lista.map((o) => {
     const b = el('button', { type: 'button', textContent: o.texto });
-    b.addEventListener('click', () => (o.hacer ? o.hacer() : o.cancelar ? responder(tocar.soltarPregunta(estado), { seguir: false }) : atender(o.dice, { seguir: porVoz })));
+    b.addEventListener('click', () => (o.hacer ? o.hacer() : o.editar ? abrirDetalle(o.editar) : o.cancelar ? responder(tocar.soltarPregunta(estado), { seguir: false }) : atender(o.dice, { seguir: porVoz })));
     return b;
   }));
 }
@@ -303,13 +328,27 @@ const soloNumero = (s) => {
 };
 
 function abrirDetalle(id) {
+  // Mientras se escribe, el asistente se calla.
+  turno++;
+  voz.dejarDeEscuchar();
+  voz.callar();
+  if (document.body.dataset.modo === 'hablando') modo('quieto');
+  else if (document.body.dataset.modo !== 'quieto') alReposo();
+
   const c = estado.costuras.find((x) => x.id === id);
+  const juntas = c.junto ? delConjunto(estado, c) : companeras(estado, c);
   abierta = id;
   $('detalle-titulo').textContent = `${mayuscula(c.prenda)} ${deQuien(c.cliente)}`;
-  $('d-precio').value = c.precio === null ? '' : plata(c.precio).slice(1);
+  $('detalle-llego').textContent = c.entregada ? '' : `En tu taller desde ${decirLlegada(c, new Date())}`;
+  $('d-precio').value = c.junto ? plata(c.junto.total).slice(1) : c.precio === null ? '' : plata(c.precio).slice(1);
+  $('d-junto-fila').hidden = juntas.length < 2;
+  $('d-junto').checked = Boolean(c.junto);
+  $('d-junto-texto').textContent = `Es un solo precio por las ${contarPrendas(juntas)} juntas: ${juntas.map((x) => x.prenda).join(', ')}`;
   $('d-cliente').value = c.cliente;
   $('d-prenda').value = c.prenda;
   $('d-arreglo').value = c.arreglo;
+  $('d-llego').value = diaDeLlegada(c);
+  $('d-llego').max = aFecha(new Date());
   $('d-para').value = c.para ?? '';
   $('d-entregar').hidden = Boolean(c.entregada);
   $('d-devolver').hidden = !c.entregada;
@@ -321,9 +360,11 @@ function abrirDetalle(id) {
 }
 const cambios = () => ({
   precio: soloNumero($('d-precio').value),
+  porTodo: !$('d-junto-fila').hidden && $('d-junto').checked,
   cliente: $('d-cliente').value.trim(),
   prenda: $('d-prenda').value.trim(),
   arreglo: $('d-arreglo').value.trim(),
+  desde: $('d-llego').value || null,
   para: $('d-para').value || null,
 });
 $('d-precio').addEventListener('input', () => {
@@ -490,7 +531,7 @@ $('archivo').addEventListener('change', async (ev) => {
   const previo = estado.costuras;
   $('mas').close();
   responder({
-    estado: { ...estadoInicial(), costuras, sig: Math.max(0, ...costuras.map((c) => c.id)) + 1, previo },
+    estado: { ...estadoInicial(), costuras, sig: Math.max(0, ...costuras.flatMap((c) => [c.id, c.junto?.id ?? 0])) + 1, previo },
     respuesta: { texto: `Listo, recuperé ${contar(costuras.length)}.`, habla: `Listo, recuperé ${contar(costuras.length)}.`, opciones: [], escuchar: false, resalta: [], hecho: 'recuperado' },
   }, { seguir: false });
 });
@@ -501,6 +542,7 @@ function limpiarRespaldo(d) {
     return {
       id: i + 1, cliente: c.cliente, prenda: c.prenda, arreglo: c.arreglo,
       precio: Number.isFinite(c.precio) ? c.precio : null,
+      junto: Number.isInteger(c.junto?.id) && Number.isFinite(c.junto.total) ? { id: c.junto.id, total: c.junto.total } : null,
       para: /^\d{4}-\d\d-\d\d$/.test(c.para) ? c.para : null,
       llego: c.llego, entregada: typeof c.entregada === 'string' ? c.entregada : null,
     };

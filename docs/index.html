@@ -69,15 +69,18 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>
+      <p class="desde" id="detalle-llego"></p>
       <div class="campo campo-precio">
         <label for="d-precio">Precio</label>
         <div class="con-signo"><span aria-hidden="true">$</span><input id="d-precio" inputmode="numeric" autocomplete="off" placeholder="Sin precio"></div>
+        <label class="casilla" id="d-junto-fila"><input type="checkbox" id="d-junto"><span id="d-junto-texto"></span></label>
       </div>
       <button class="principal" type="button" id="d-entregar">Marcar como entregada</button>
       <button class="principal" type="button" id="d-devolver">Volver a ponerla por hacer</button>
       <div class="campo"><label for="d-cliente">De quién es</label><input id="d-cliente" autocomplete="off" autocapitalize="words" required></div>
       <div class="campo"><label for="d-prenda">Prenda</label><input id="d-prenda" autocomplete="off" required></div>
       <div class="campo"><label for="d-arreglo">Qué hay que hacerle</label><textarea id="d-arreglo" rows="2" required></textarea></div>
+      <div class="campo"><label for="d-llego">Cuándo llegó</label><input id="d-llego" type="date" required></div>
       <div class="campo"><label for="d-para">Para cuándo</label><input id="d-para" type="date"></div>
       <button class="secundario" type="submit" id="d-guardar">Guardar cambios</button>
       <button class="peligro" type="button" id="d-borrar">Borrar costura</button>
@@ -98,14 +101,18 @@
       <dd>Entregué el polerón de la señora Claudia</dd>
       <dt>Para poner o cambiar el precio</dt>
       <dd>La costura de la señora Claudia vale seis mil</dd>
+      <dd>Son quince mil por las tres cosas</dd>
       <dt>Para preguntar</dt>
       <dd>¿Qué tengo pendiente?</dd>
+      <dd>¿Desde cuándo tengo lo de la señora Claudia?</dd>
       <dd>¿Qué tengo para mañana?</dd>
       <dd>¿Cuánto me debe la señora Claudia?</dd>
       <dd>¿Cuánto gané este mes?</dd>
       <dt>Si algo quedó mal</dt>
       <dd>No, es un vestido rojo</dd>
+      <dd>Cambia el nombre de amigo a amigo de don Claudio</dd>
       <dd>Deshacer</dd>
+      <dd class="nota">También puedes tocar la costura en la lista y escribir lo que quieras cambiar.</dd>
     </dl>
     <h2>Ajustes</h2>
     <label class="interruptor"><span>El asistente responde en voz alta</span><input type="checkbox" id="con-voz" role="switch"></label>

@@ -83,7 +83,10 @@ const TITULOS = {
   hermano: 'Hermano', cunada: 'Cuñada', cunado: 'Cuñado', comadre: 'Comadre', compadre: 'Compadre', suegra: 'Suegra',
   profesora: 'Profesora', profesor: 'Profesor', profe: 'Profe', doctora: 'Doctora', doctor: 'Doctor', amiga: 'Amiga',
   amigo: 'Amigo', hija: 'Hija', hijo: 'Hijo', nieta: 'Nieta', nieto: 'Nieto', sobrina: 'Sobrina', sobrino: 'Sobrino',
-  nuera: 'Nuera', yerno: 'Yerno', mama: 'Mamá', madrina: 'Madrina',
+  nuera: 'Nuera', yerno: 'Yerno', mama: 'Mamá', papa: 'Papá', madrina: 'Madrina', padrino: 'Padrino', esposa: 'Esposa',
+  esposo: 'Esposo', marido: 'Marido', polola: 'Polola', pololo: 'Pololo', abuela: 'Abuela', abuelo: 'Abuelo',
+  companera: 'Compañera', companero: 'Compañero', conocida: 'Conocida', conocido: 'Conocido', jefa: 'Jefa', jefe: 'Jefe',
+  duena: 'Dueña', dueno: 'Dueño', secretaria: 'Secretaria', ahijada: 'Ahijada', ahijado: 'Ahijado',
 };
 // Estos necesitan un nombre después; los demás ("la vecina") sirven solos.
 const TITULO_PIDE_NOMBRE = lista('senora sra senor sr senorita srta don dona caballero joven cliente clienta');
@@ -120,7 +123,7 @@ const COMUNES = lista(`a al ante con de del desde donde e el ella ellas ello ell
   va van viene vino vinieron voy y ya yo cual cuales cuando cuanto cuanta cuantos cuantas como hoy ayer ahora manana recien aqui aca ahi
   alla alli otro otra otros otras nuevo nueva nuevos nuevas costura costuras trabajo trabajos arreglo prenda prendas
   ropa cosa cosas encargo pedido bolsa favor gracias bueno buena listo lista listos listas quiere queria necesita dijo
-  pidio seria era eran sera ser estar tener tiene falta faltan debe deben hola oye asistente mira okay ok bien
+  pidio seria era eran holi alo buenas buenos buen dias tardes noches estas estoy toy tal chao chau adios feliz contenta contento cansada cansado mal chiste chistes tonto tonta sabes sabe cuentame habla hablas verdad sera ser estar tener tiene falta faltan debe deben hola oye asistente mira okay ok bien
   peso pesos mil luca lucas dia dias semana semanas mes meses ano anos lunes martes miercoles jueves viernes sabado
   domingo enero febrero marzo abril mayo junio julio_ agosto septiembre octubre noviembre diciembre proximo proxima
   pasado urgente apurado rato temprano tarde noche atras adelante abajo arriba dentro afuera color colores par
@@ -128,7 +131,7 @@ const COMUNES = lista(`a al ante con de del desde donde e el ella ellas ello ell
   pendientes entregar entrego entregarlo entregarla entregarle segun igual solo solamente nada algo alguien
   hoy cancelar cancela olvidalo dejalo deshacer deshace dos tres cuatro cinco seis siete ocho nueve diez primera
   primero segunda segundo_ tercera ultima ultimo ambas ambos cada misma mismo parece creo digo osea entonces despues
-  antes luego dile dime cambia cambiale corrige corregir ponle ponerle le senora nombre llama llamaba gusta cuenta plata`);
+  antes luego dile dime parte hace anteayer antier perdon perdona equivocaste total junto juntos juntas cambia cambiale corrige corregir ponle ponerle le senora nombre llama llamaba gusta cuenta plata`);
 
 const esVerbo = (p) => /ó$/.test(p.crudo) || LLEGADA.has(p.n) || ENTREGA.has(p.n) || PRECIO.has(p.n);
 const comun = (p) =>
@@ -184,6 +187,45 @@ function leerFecha(ps, i, hoy) {
   return { fecha: aFecha(d), fin };
 }
 
+// Día en que llegó, si no fue hoy: "llegó ayer", "la trajo hace tres días", "llegó el lunes".
+function buscarLlegada(ps, uso, hoy) {
+  const marcar = (desde, fin, fecha) => {
+    for (let k = desde; k < fin; k++) uso[k] = 'fecha';
+    return aFecha(fecha);
+  };
+  for (let i = 0; i < ps.length; i++) {
+    const n = ps[i].n;
+    if (/^(anteayer|antier)$/.test(n)) return marcar(i, i + 1, masDias(hoy, -2));
+    if (n === 'ayer') return ps[i - 2]?.n === 'antes' ? marcar(i - 2, i + 1, masDias(hoy, -2)) : marcar(i, i + 1, masDias(hoy, -1));
+    if (n === 'hace') {
+      const num = leerNumero(ps, i + 1);
+      const unidad = num && ps[num.fin]?.n;
+      if (/^dias?$/.test(unidad)) return marcar(i, num.fin + 1, masDias(hoy, -num.valor));
+      if (/^semanas?$/.test(unidad)) return marcar(i, num.fin + 1, masDias(hoy, -7 * num.valor));
+    }
+    if (/^(llego|llegaron|trajo|trajeron|dejo|dejaron|vino)$/.test(n) && ps[i + 1]?.n === 'el') {
+      const f = leerFecha(ps, i + 2, hoy);
+      if (!f || f.plazo) continue;
+      // Llegó, así que ya pasó: el lunes o el 15 más recientes.
+      const [y, m, d] = f.fecha.split('-').map(Number);
+      let dia = new Date(y, m - 1, d);
+      if (dia > hoy) dia = ps[i + 2].n in DIAS && f.fin === i + 3 ? masDias(dia, -7) : new Date(y, m - (ps[f.fin - 1].n in MESES ? 13 : 2), d);
+      if (dia <= hoy) return marcar(i + 1, f.fin, dia);
+    }
+  }
+  return null;
+}
+
+// Una fecha dicha sola: "el lunes", "al 15 de enero".
+export function fechaEn(texto, hoy) {
+  const ps = palabras(texto);
+  for (let i = 0; i < ps.length; i++) {
+    const f = leerFecha(ps, i, hoy);
+    if (f) return f.fecha;
+  }
+  return null;
+}
+
 const ANTES_DE_FECHA = lista(`para entregar entregarla entregarlo entregarle entrego buscar buscarla buscarlo retirar retirarla retirarlo
   necesita quiere`);
 const RELLENO_FECHA = lista('el la este esta proximo proxima dia entregar entregarla entregarlo tener tenerlo tenerla en');
@@ -207,6 +249,16 @@ function buscarFecha(ps, uso, hoy) {
 
 // ---------- Precio ----------
 
+// "las tres cosas", "los dos": de cuántas prendas habla. "los 2 pantalones" no cuenta, porque nombra cuáles.
+function buscarCuantas(ps) {
+  for (let i = 0; i < ps.length - 1; i++) {
+    if (!/^(las|los)$/.test(ps[i].n)) continue;
+    const num = CANTIDADES.has(ps[i + 1].n) || /^\d{1,2}$/.test(ps[i + 1].n) ? leerNumero(ps, i + 1) : null;
+    if (num && num.valor > 1 && !num.plata && num.valor <= 20 && !esPrenda(ps[num.fin]?.n ?? '')) return num.valor;
+  }
+  return null;
+}
+
 function buscarPrecios(ps, uso, soloPrecio) {
   const precios = [];
   for (let i = 0; i < ps.length; i++) {
@@ -222,7 +274,10 @@ function buscarPrecios(ps, uso, soloPrecio) {
     // "un pantalón" no es un precio; "uno" tampoco, salvo que se esté preguntando el precio.
     const articulo = fin === i + 1 && /^(un|una|uno)$/.test(ps[i].n);
     const signo = ps[i - 1]?.n === '$';
-    if (valor > 0 && !(articulo && !pesos) && (num.plata || pesos || signo || anunciado || suelto || soloPrecio)) {
+    // En "las 3 cosas" o "los 2 pantalones" el número está contando prendas.
+    const cuenta = valor <= 20 && !num.plata && !pesos && !signo &&
+      (/^(las|los)$/.test(ps[i - 1]?.n) || (ps[fin] && (GENERICAS.has(ps[fin].n) || esPrenda(ps[fin].n))));
+    if (valor > 0 && !cuenta && !(articulo && !pesos) && (num.plata || pesos || signo || anunciado || suelto || soloPrecio)) {
       // "me cobra cinco" quiere decir cinco mil.
       if (valor < 100) valor *= 1000;
       if (pesos) fin++;
@@ -251,28 +306,73 @@ function nombreDesde(ps, uso, i) {
   return { partes, fin: j };
 }
 
-function buscarCliente(ps, uso, conocidos, permitirSuelto) {
-  for (let i = 0; i < ps.length; i++) {
-    if (uso[i] || !(ps[i].n in TITULOS)) continue;
-    const titulo = TITULOS[ps[i].n];
-    const { partes, fin } = nombreDesde(ps, uso, i + 1);
-    let ultimo = fin;
-    let lugar = '';
-    // "la señora del almacén", "la vecina de la esquina"
-    if (/^(de|del)$/.test(ps[fin]?.n) && !uso[fin]) {
-      let j = fin + 1;
-      while (/^(la|el|los|las)$/.test(ps[j]?.n)) j++;
-      const p = ps[j];
-      if (p && !uso[j] && !comun(p) && !esColor(p.n) && !esMaterial(p.n) && !NOMBRES.has(p.n)) {
-        lugar = ps.slice(fin, j + 1).map((x) => x.crudo.toLowerCase()).join(' ');
+const minuscula = (t) => t[0].toLowerCase() + t.slice(1);
+const pareceNombre = (p) => NOMBRES.has(p.n) || (/^\p{Lu}/u.test(p.crudo) && !comun(p));
+
+// Lee a la persona que parte en un título: "señora Claudia", "vecina del frente", "amigo del señor Claudio",
+// "hija de la señora Rosa". Lo que viene después de "de" puede ser otra persona o un lugar.
+function personaEn(ps, uso, i) {
+  const esRelacion = !TITULO_PIDE_NOMBRE.has(ps[i].n);
+  const { partes, fin } = nombreDesde(ps, uso, i + 1);
+  let ultimo = fin;
+  let cola = '';
+  let conPersona = false;
+  if (/^(de|del)$/.test(ps[fin]?.n) && !uso[fin]) {
+    let j = fin + 1;
+    while (/^(la|el|los|las|mi|su)$/.test(ps[j]?.n)) j++;
+    const p = ps[j];
+    const enlace = ps.slice(fin, j).map((x) => x.crudo.toLowerCase()).join(' ');
+    if (p && !uso[j]) {
+      if (p.n in TITULOS && (esRelacion || !partes.length)) {
+        const otra = personaEn(ps, uso, j);
+        if (otra.texto) {
+          cola = `${enlace} ${minuscula(otra.texto)}`;
+          ultimo = otra.fin;
+          conPersona = true;
+        }
+      } else if (pareceNombre(p) && (esRelacion || !partes.length)) {
+        const nombre = nombreDesde(ps, uso, j);
+        cola = `${enlace} ${nombre.partes.join(' ')}`;
+        ultimo = nombre.fin;
+        conPersona = true;
+      } else if (!comun(p) && !esColor(p.n) && !esMaterial(p.n) && !NOMBRES.has(p.n)) {
+        cola = `${enlace} ${p.crudo.toLowerCase()}`;
         ultimo = j + 1;
       }
     }
-    const vacio = !partes.length && !lugar;
-    for (let k = i; k < ultimo; k++) uso[k] = 'cliente';
-    if (vacio && TITULO_PIDE_NOMBRE.has(ps[i].n)) continue;
-    const nombre = [titulo, ...partes, lugar].filter(Boolean).join(' ');
-    return mayuscula(nombre);
+  }
+  const vacia = !partes.length && !cola && !esRelacion;
+  const texto = vacia ? '' : mayuscula([TITULOS[ps[i].n], ...partes, cola].filter(Boolean).join(' '));
+  return { texto, fin: ultimo, conNombre: partes.length > 0, conPersona };
+}
+
+function buscarCliente(ps, uso, conocidos, permitirSuelto) {
+  for (let i = 0; i < ps.length; i++) {
+    if (uso[i] || !(ps[i].n in TITULOS)) continue;
+    let { texto, fin, conNombre, conPersona } = personaEn(ps, uso, i);
+    let inicio = i;
+    if (conPersona && !conNombre) {
+      // "Pedro, el amigo de don Claudio" o "el amigo de don Claudio que se llama Pedro"
+      let k = i - 1;
+      while (/^(el|la|un|una)$/.test(ps[k]?.n)) k--;
+      const nombre = [];
+      while (k >= 0 && !uso[k] && NOMBRES.has(ps[k].n) && nombre.length < 3) nombre.unshift(ps[k--]);
+      if (nombre.length) inicio = k + 1;
+      else {
+        let j = fin;
+        while (/^(que|se)$/.test(ps[j]?.n)) j++;
+        if (/^llam(a|ado|ada)$/.test(ps[j]?.n)) {
+          const despues = nombreDesde(ps, uso, j + 1);
+          if (despues.partes.length) {
+            nombre.push(...ps.slice(j + 1, despues.fin));
+            fin = despues.fin;
+          }
+        }
+      }
+      if (nombre.length) texto = `${nombre.map((p) => mayuscula(p.crudo.toLowerCase())).join(' ')}, ${minuscula(texto)}`;
+    }
+    for (let k = inicio; k < fin; k++) uso[k] = 'cliente';
+    if (texto) return texto;
   }
 
   if (!permitirSuelto) return null;
@@ -284,7 +384,9 @@ function buscarCliente(ps, uso, conocidos, permitirSuelto) {
     const deLista = NOMBRES.has(p.n);
     if (comun(p) && !deLista) continue;
     const color = esColor(p.n) || esDetalle(p.n) || esMaterial(p.n);
-    const antes = ps[i - 1];
+    let previa = i - 1;
+    while (uso[previa] === 'fecha') previa--; // "llegó el lunes Rosa"
+    const antes = ps[previa];
     const { partes, fin } = nombreDesde(ps, uso, i);
     if (!partes.length) continue;
     const despues = ps[fin];
@@ -469,16 +571,21 @@ function buscarArreglos(ps, uso) {
   }
 
   arreglos.sort((a, b) => a.pos - b.pos);
-  return { arreglos: sinRepetir(arreglos), vaga };
+  return { arreglos: sinRepetir(arreglos, uso), vaga };
 }
 
 // Si dice "arreglarle el cierre, hacer el cierre", es un solo arreglo.
-function sinRepetir(arreglos) {
+function sinRepetir(arreglos, uso) {
+  // "una falda para basta y un pantalón para basta": son dos trabajos, uno de cada prenda.
+  const otraPrenda = (a, b) => {
+    const varias = uso.filter((u, i) => u === 'prenda' && uso[i - 1] !== 'prenda').length > 1;
+    return varias && uso.slice(Math.min(a.pos, b.pos), Math.max(a.pos, b.pos)).includes('prenda');
+  };
   const generico = (a) => /^(hacer|arreglar|reparar|componer)$/.test(a.accion);
   const salida = [];
   for (const a of arreglos) {
     const k = salida.findIndex(
-      (b) => a.partes.length && a.partes.join() === b.partes.join() && (generico(a) || generico(b) || a.accion === b.accion),
+      (b) => a.partes.length && a.partes.join() === b.partes.join() && (generico(a) || generico(b) || a.accion === b.accion) && !otraPrenda(a, b),
     );
     if (k < 0) salida.push(a);
     else if (generico(salida[k]) && !generico(a)) salida[k] = { ...a, pos: salida[k].pos };
@@ -511,11 +618,29 @@ export function rasgosPrenda(texto) {
 export const nombresDe = (cliente) =>
   palabras(cliente).filter((p) => !(p.n in TITULOS && TITULO_PIDE_NOMBRE.has(p.n)) && !/^(de|del|la|el|los|las)$/.test(p.n)).map((p) => p.n);
 
+// "Amigo del señor Claudio" → relación "amigo", y de quién: "claudio".
+function partirPersona(texto) {
+  const ps = palabras(texto);
+  const corte = ps.findIndex((p, i) => i > 0 && /^(de|del)$/.test(p.n));
+  const antes = corte < 0 ? ps : ps.slice(0, corte);
+  const despues = corte < 0 ? [] : ps.slice(corte + 1);
+  return {
+    relacion: antes.filter((p) => p.n in TITULOS && !TITULO_PIDE_NOMBRE.has(p.n)).map((p) => p.n).join(' '),
+    nombres: antes.filter((p) => !(p.n in TITULOS)).map((p) => p.n),
+    de: despues.filter((p) => !TITULO_PIDE_NOMBRE.has(p.n) && !/^(de|del|la|el|los|las|mi|su)$/.test(p.n)).map((p) => p.n),
+  };
+}
+
 export function mismaPersona(dicho, guardado) {
-  const a = nombresDe(dicho);
-  const b = nombresDe(guardado);
-  if (!a.length || !b.length) return sinTildes(dicho) === sinTildes(guardado);
-  return a.every((x) => b.some((y) => mismoNombre(x, y))) || b.every((y) => a.some((x) => mismoNombre(x, y)));
+  const a = partirPersona(dicho);
+  const b = partirPersona(guardado);
+  const calzan = (x, y) => x.every((p) => y.some((q) => mismoNombre(p, q))) || y.every((q) => x.some((p) => mismoNombre(p, q)));
+  const mismoDe = !a.de.length || !b.de.length || calzan(a.de, b.de);
+  if (a.nombres.length && b.nombres.length) return mismoDe && calzan(a.nombres, b.nombres);
+  // El señor Claudio y el amigo del señor Claudio son personas distintas.
+  if (a.relacion !== b.relacion) return false;
+  if (a.relacion) return mismoDe;
+  return a.de.length && b.de.length ? mismoDe : sinTildes(dicho) === sinTildes(guardado);
 }
 
 // ---------- Qué quiere hacer ----------
@@ -525,10 +650,16 @@ const hay = (ps, re) => re.test(' ' + ps.map((p) => p.n).join(' ') + ' ');
 const PREGUNTA_CLARA = / (cuanto|cuanta|cuantas|cuantos|cuales|quien|quienes|que costuras?|que trabajos?|que prendas?) /;
 const PREGUNTA_LEVE = / (cual|leeme|leelas|muestrame|lee|que tengo|que hay|que me falta|que falta|que tiene|que trajo|que dejo|que debo|que me queda|que queda|que arreglos?) /;
 
+// "¿desde cuándo tengo…?", "¿cuándo llegó…?", "¿qué llegó ayer?", "¿cuál es la más antigua?"
+const DESDE_CUANDO = / (desde cuando|desde que (fecha|dia)|en que (fecha|dia)|hace cuanto|cuanto tiempo|(cuando|que dia|que fecha)( me)? (llego|trajo|trajeron|dejo|dejaron|vino)|mas antiguas?|mas viejas?) /;
+export const QUE_LLEGO = /^ ((oye|dime|hola|y) )?(que|cuales?|cuantas?)( costuras?| cosas?| trabajos?| prendas?)?( me)? (llego|llegaron|trajeron|dejaron|anote|anotamos)( \S+)? (hoy|ayer|anteayer|semana) /;
+export const preguntaLlegada = (ps) => hay(ps, DESDE_CUANDO) || hay(ps, QUE_LLEGO);
+
 function intencion(ps, pregunta) {
   if (!ps.length) return 'nada';
-  if (hay(ps, / (deshacer|deshace|deshaz|me equivoque|vuelve atras|volver atras) /)) return 'deshacer';
-  if (hay(ps, / (ayuda|ayudame|que puedo decir|que puedo hacer|como funciona|como te uso) /)) return 'ayuda';
+  if (hay(ps, / (deshacer|deshace|deshaz|vuelve atras|volver atras) /) || (hay(ps, / me equivoque /) && ps.length <= 3)) return 'deshacer';
+  if (preguntaLlegada(ps)) return 'consulta';
+  if (hay(ps, / (ayuda|ayudame|que puedo decir|que puedo hacer|que puedes hacer|que sabes hacer|me puedes ayudar|para que sirves|como funciona|como te uso) /)) return 'ayuda';
 
   const llegada = ps.some((p) => LLEGADA.has(p.n) && p.n !== 'traje') || hay(ps, / (vino con|a dejar|me traje) /);
   // En "trajo una costura que hay que arreglar" no se está preguntando nada:
@@ -538,7 +669,7 @@ function intencion(ps, pregunta) {
   const consulta = llegada ? alInicio || queTrajo : PREGUNTA_CLARA.test(` ${ps.map((p) => p.n).join(' ')} `) || (!pregunta && hay(ps, PREGUNTA_LEVE));
   if (consulta) return 'consulta';
   // "llegó la señora Claudia a buscar su polerón" es entrega; "…lo pasa a buscar el viernes", no.
-  if (hay(ps, / (vino|vinieron|paso|pasaron|llego|llegaron)( (?!con |viene |pasa |vuelve |para )\S+){0,5} a (buscar|retirar)\S* /)) return 'entrega';
+  if (hay(ps, / (vino|vinieron|paso|pasaron|llego|llegaron)( (?!con |viene |pasa |vuelve |para )\S+){0,10} a (buscar|retirar)\S* /)) return 'entrega';
 
   if (hay(ps, / (borra|borrar|borrame|borralo|borrala|elimina|eliminar|eliminala|eliminalo) /) || /^(quita|saca|cancela)$/.test(ps[0].n)) return 'borrar';
   if (llegada) return 'llegada';
@@ -558,18 +689,24 @@ export function entender(texto, { hoy = new Date(), conocidos = [], pregunta = n
   const uso = new Array(ps.length).fill(null);
   const tipo = intencion(ps, pregunta);
 
+  const desde = buscarLlegada(ps, uso, hoy);
   const fecha = buscarFecha(ps, uso, hoy);
   const precios = buscarPrecios(ps, uso, pregunta === 'precio');
   let cliente = buscarCliente(ps, uso, conocidos, false);
   const prendas = buscarPrendas(ps, uso);
   if (!cliente) cliente = buscarCliente(ps, uso, conocidos, true);
   const { arreglos, vaga } = buscarArreglos(ps, uso);
-  if (!prendas.length && (tipo === 'llegada' || tipo === 'datos') && pregunta !== 'precio') {
+  // Una palabra rara solo es una prenda si se está hablando de una costura ("cómo se hace una torta", no).
+  if (!prendas.length && (tipo === 'llegada' || (tipo === 'datos' && (pregunta || cliente || arreglos.length))) && pregunta !== 'precio') {
     const otra = prendaDesconocida(ps, uso);
-    if (otra) prendas.push(otra);
+    if (otra) prendas.push({ ...otra, desconocida: true });
   }
 
-  const cadaUno = hay(ps, / cada un[oa] /);
+  const cadaUno = hay(ps, / cada un[oa] /) && !hay(ps, / no (son |es |era |eran )?(por |a )?cada un[oa] /);
+  const cuantas = buscarCuantas(ps);
+  // "por todo", "en total", "las tres cosas": un solo precio para todas las prendas.
+  const porTodo = !cadaUno && (cuantas !== null || hay(ps, / (total|todo|juntos|juntas|por todas|por todos) /));
+  const { piezas, total, duda } = armarPiezas(prendas, arreglos, precios, cadaUno, porTodo);
   const n = ps.map((p) => p.n);
   return {
     tipo,
@@ -582,8 +719,13 @@ export function entender(texto, { hoy = new Date(), conocidos = [], pregunta = n
     precios,
     precio: precios.length ? precios.at(-1).valor : null,
     fecha,
-    piezas: armarPiezas(prendas, arreglos, precios, cadaUno),
+    desde,
+    piezas,
+    total,
     cadaUno,
+    porTodo,
+    cuantas,
+    duda,
     todas: hay(ps, / (todo|todas|todos|ambas|ambos) /),
     si: /^(si|sip|ya|claro|dale|correcto|exacto|obvio|bueno|ok|okay|eso|esa|ese)$/.test(n[0] ?? ''),
     no: /^(no|nop|nones)$/.test(n[0] ?? ''),
@@ -597,10 +739,10 @@ const unir = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', '
 export const cantidadDe = (prenda) => Number(prenda.match(/^\d+(?= )/)?.[0] ?? 1);
 
 // Reparte arreglos y precios entre las prendas según el orden en que se dijeron.
-function armarPiezas(prendas, arreglos, precios, cadaUno) {
+function armarPiezas(prendas, arreglos, precios, cadaUno, porTodo) {
   if (!prendas.length) {
-    if (!arreglos.length) return [];
-    return [{ prenda: null, arreglo: unir(arreglos.map((a) => a.texto)), precio: precios.at(-1)?.valor ?? null }];
+    if (!arreglos.length) return { piezas: [], total: null, duda: null };
+    return { piezas: [{ prenda: null, arreglo: unir(arreglos.map((a) => a.texto)), precio: precios.at(-1)?.valor ?? null }], total: null, duda: null };
   }
   const piezas = prendas.map((p) => ({ prenda: p.texto, pos: p.pos, arreglos: [], precio: null }));
   if (piezas.length === 1) {
@@ -627,8 +769,82 @@ function armarPiezas(prendas, arreglos, precios, cadaUno) {
   if (piezas.length > 1 && precios.length === piezas.length) piezas.forEach((p, k) => (p.precio = precios[k].valor));
   // "tres pantalones a 3 mil cada uno": se guarda el total de lo que hay que cobrar.
   if (cadaUno && precios.length === 1) for (const p of piezas) p.precio = precios[0].valor * cantidadDe(p.prenda);
-  return piezas.map((p) => ({ prenda: p.prenda, arreglo: p.arreglos.length ? unir(p.arreglos) : null, precio: p.precio }));
+  // Un solo precio para varias prendas. En medio de la frase es de la prenda recién nombrada;
+  // al final no se sabe si es por todo o por la última, así que queda en duda para preguntarlo.
+  let total = null;
+  let duda = null;
+  if (piezas.length > 1 && precios.length === 1 && !cadaUno) {
+    const { valor, pos } = precios[0];
+    const anterior = piezas.findLast((p) => p.pos < pos);
+    if (porTodo || !anterior) total = valor;
+    else if (anterior === piezas.at(-1)) duda = valor;
+    else anterior.precio = valor;
+  }
+  return { piezas: piezas.map((p) => ({ prenda: p.prenda, arreglo: p.arreglos.length ? unir(p.arreglos) : null, precio: p.precio })), total, duda };
 }
+
+const CAMPOS = {
+  nombre: 'cliente', nombres: 'cliente', clienta: 'cliente', cliente: 'cliente', persona: 'cliente', dueno: 'cliente', duena: 'cliente',
+  prenda: 'prenda', arreglo: 'arreglo', trabajo: 'arreglo', precio: 'precio', valor: 'precio', monto: 'precio',
+  fecha: 'fecha', dia: 'fecha', plazo: 'fecha',
+};
+const VERBO_CAMBIO = /^(cambi(a|e|o|ar|emos|ame|ale|ales|alo|ala|arle|aselo|asela)|corr(ige|egir|ija|igeme|igele|igelo|igela|egirle)|modific(a|ar|ale|arle)|edit(a|ar|ale|alo|arle)|actualiz(a|ar|ale)|pon(le|er|erle|ga|gale)?|arregl(ar?|ale|ame))$/;
+
+// Entiende una corrección: qué dato cambiar, de cuál costura (`viejo`) y qué poner (`nuevo`).
+export function leerCambio(texto) {
+  const ps = palabras(texto);
+  const chicas = /^(el|la|los|las|le|me|su|al|a|de|del|por|favor|ese|esa|este|esta)$/;
+  let j = -1;
+  const v = ps.findIndex((p) => VERBO_CAMBIO.test(p.n));
+  if (v >= 0) {
+    let k = v + 1;
+    while (chicas.test(ps[k]?.n)) k++;
+    if (ps[k]?.n in CAMPOS) j = k;
+  }
+  // "el nombre es…", "no, el nombre está malo"
+  if (j < 0) {
+    const k = ps.findIndex((p) => p.n in CAMPOS);
+    const resto = ps.slice(k + 1).map((p) => p.n).join(' ');
+    if (k >= 0 && k <= 3 && /^(no|perdon|oye|ya|el|la|su|y|es|que)$/.test(ps[0].n) && /(^| )(es|era|esta (mal|malo|mala|equivocad[oa])|quedo (mal|malo))( |$)/.test(resto)) j = k;
+  }
+  if (j < 0) return null;
+  const campo = CAMPOS[ps[j].n];
+  const resto = ps.slice(j + 1);
+  const decir = (xs) => xs.map((p) => p.crudo).join(' ');
+  const buscarUltimo = (re, desde = 0) => resto.findLastIndex((p, i) => i >= desde && re.test(p.n));
+  let k = resto.findIndex((p, i) => (p.n === 'por' && resto[i + 1]?.n !== 'favor') || /^(pon|ponle|poner|ponerle|ponga)$/.test(p.n));
+  if (k < 0) k = resto.findIndex((p) => /^(es|era|seria|sea)$/.test(p.n));
+  if (k < 0) k = buscarUltimo(/^(a|al)$/, 1);
+  if (k >= 0) return { campo, viejo: decir(resto.slice(0, k)), nuevo: decir(resto.slice(k + 1)) };
+  if (/^(a|al|para)$/.test(resto[0]?.n)) return { campo, viejo: '', nuevo: decir(resto.slice(1)), dudoso: true };
+  if (resto.some((p) => /^(mal|malo|mala|equivocad[oa])$/.test(p.n))) return { campo, viejo: '', nuevo: '' };
+  return { campo, viejo: decir(resto), nuevo: '' };
+}
+
+// ¿Reclama que algo quedó mal, sin decir qué?
+export const reclama = (texto) =>
+  / (te equivocaste|esta (mal|malo|mala|equivocado)|quedo (mal|malo|mala)|anotaste mal|no es asi|no era asi|hay un error|corrige(lo|la)?|corregir(lo|la)?|(cambiar|corregir|editar|arreglar|modificar) algo|editar(lo|la)?) /
+    .test(` ${palabras(texto).map((p) => p.n).join(' ')} `);
+
+// Escribe el nombre completo tal como se dijo: "amigo de don Claudio, el del almacén".
+function nombreLiteral(palabrasDichas) {
+  let trasEnlace = false;
+  let contando = false; // "la señora que vende pan en la feria"
+  return mayuscula(palabrasDichas.map((w) => {
+    const n = sinTildes(w);
+    const enlace = /^(de|del|la|el|los|las|mi|su|que|y|en|al|a|con)$/.test(n);
+    const minuscula = enlace || n in TITULOS || ((trasEnlace || contando) && !NOMBRES.has(n));
+    contando ||= n === 'que';
+    trasEnlace = enlace;
+    return minuscula ? w : mayuscula(w);
+  }).join(' '));
+}
+
+// Qué dato se nombra en una respuesta corta: "el precio", "la prenda".
+export const campoEn = (texto) => {
+  const ps = palabras(texto);
+  return ps.length <= 5 ? CAMPOS[ps.find((p) => p.n in CAMPOS)?.n] ?? null : null;
+};
 
 // Lo que queda de una respuesta corta después de sacar el relleno: "es un cubrepiano" → "cubrepiano".
 export function respuestaLibre(texto, campo) {
@@ -643,7 +859,7 @@ export function respuestaLibre(texto, campo) {
   const resto = ps.slice(i).map((p) => p.crudo.toLowerCase());
   while (resto.length && /^(gracias|po|favor|por|ya)$/.test(sinTildes(resto.at(-1)))) resto.pop();
   if (!resto.length) return null;
-  return campo === 'cliente' ? resto.slice(0, 4).map((w) => (/^(de|del|la|el|los|las)$/.test(w) ? w : mayuscula(w))).join(' ') : resto.join(' ');
+  return campo === 'cliente' ? nombreLiteral(resto.slice(0, 12)) : resto.join(' ');
 }
 
 export const COLOR_TELA = {

@@ -29,12 +29,19 @@ Si no entiende la voz, en *Más → Revisar el micrófono* hay una prueba que di
 |---|---|
 | Anotar | Llegó la señora Claudia con un polerón gris para cambiarle el cierre, cinco mil pesos, para el viernes |
 | Entregar | Entregué el polerón de la señora Claudia |
-| Precio | La costura de la señora Claudia vale seis mil |
-| Preguntar | ¿Qué tengo pendiente? ¿Qué tengo para mañana? ¿Cuánto me debe la señora Claudia? ¿Cuánto gané este mes? |
-| Corregir | No, es un vestido rojo |
+| Precio | La costura de la señora Claudia vale seis mil. Son quince mil por las tres cosas |
+| Preguntar | ¿Qué tengo pendiente? ¿Qué tengo para mañana? ¿Cuánto me debe la señora Claudia? ¿Desde cuándo tengo la falda? ¿Qué llegó ayer? ¿Cuánto gané este mes? |
+| Corregir | No, es un vestido rojo. Cambia el nombre de amigo a amigo de don Claudio. Te equivocaste |
+| Conversar | Hola, ¿cómo estás? Estoy cansada. Cuéntame un chiste |
 | Arrepentirse | Deshacer |
 
 Si falta la persona, la prenda o el arreglo, el asistente lo pregunta. El precio es opcional.
+
+También se puede corregir escribiendo: se toca la costura en la lista (o el botón *Corregir*), se cambia lo que haga falta y se toca *Guardar cambios*.
+
+**Un precio por varias prendas.** “Quince mil por las tres cosas” se cuenta una sola vez, y las prendas se ven unidas en la lista. Si se entrega solo una parte, ese precio se suma a lo ganado cuando se entrega la última. Para juntar o separar prendas ya anotadas, está la casilla *Es un solo precio por las prendas juntas* al abrir la costura.
+
+**Desde cuándo.** Cada costura guarda el día en que se anotó. Si llegó antes, se puede decir (“ayer llegó la señora Claudia…”) o cambiar en *Cuándo llegó*.
 
 ## Lo que hay que saber
 
@@ -48,7 +55,8 @@ Si falta la persona, la prenda o el arreglo, el asistente lo pregunta. El precio
 Sin dependencias ni compilación. Lo que se publica está en `docs/`.
 
 - `docs/js/entender.js`: saca de la frase la persona, prenda, arreglo, precio y fecha. Arriba están las listas de palabras: si no reconoce una prenda o un arreglo, se agrega ahí.
-- `docs/js/asistente.js`: la conversación, qué pregunta y qué contesta.
+- `docs/js/asistente.js`: qué anota, qué pregunta y qué contesta. `docs/js/charla.js`: saludos y conversación.
+- `docs/js/cuentas.js`: las sumas y el precio por varias prendas. `docs/js/frases.js`: cómo se dicen nombres, precios y fechas.
 - `docs/js/voz.js`: micrófono y voz. `docs/js/app.js`: la pantalla.
 
 Pruebas: `npm test`. Para verla en el computador: `python -m http.server 8123 --directory docs` y abrir `http://localhost:8123` en Chrome.
