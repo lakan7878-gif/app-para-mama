@@ -19,7 +19,9 @@ Para actualizarla después, publica los cambios con GitHub Desktop: el teléfono
 
 ## Cómo se habla
 
-Se toca el botón una vez para empezar y otra vez para terminar. Se puede hablar con pausas: la aplicación no corta hasta que se toca el botón, o hasta que pasan 20 segundos en silencio.
+Se toca el botón una vez para empezar y otra vez para terminar. Se puede hablar con pausas: la aplicación no corta hasta que se toca el botón, o hasta que pasa un minuto en silencio.
+
+El sonido que se oye al empezar y al terminar lo hace el servicio de voz de Google del teléfono, y una página no puede silenciarlo. La aplicación deja el micrófono abierto de corrido para que no suene en cada pausa; si aun así suena mientras se habla, hay que actualizar Chrome y *Servicios de voz de Google* en Play Store.
 
 Si no entiende la voz, en *Más → Revisar el micrófono* hay una prueba que dice qué está fallando. Mientras tanto se puede tocar *Escribir* y dictar con el micrófono del teclado.
 
@@ -30,7 +32,8 @@ Si no entiende la voz, en *Más → Revisar el micrófono* hay una prueba que di
 | Anotar | Llegó la señora Claudia con un polerón gris para cambiarle el cierre, cinco mil pesos, para el viernes |
 | Entregar | Entregué el polerón de la señora Claudia |
 | Precio | La costura de la señora Claudia vale seis mil. Son quince mil por las tres cosas |
-| Preguntar | ¿Qué tengo pendiente? ¿Qué tengo para mañana? ¿Cuánto me debe la señora Claudia? ¿Desde cuándo tengo la falda? ¿Qué llegó ayer? ¿Cuánto gané este mes? |
+| Preguntar | ¿Qué tengo pendiente? ¿Qué tengo para mañana? ¿Desde cuándo tengo la falda? ¿Qué llegó ayer? ¿Cuánto gané este mes? |
+| Deudas | La señora Maggie, vecina del frente, me debe 20 mil desde el lunes. La señora Maggie me pagó 5 mil. La señora Maggie me pagó todo. ¿Quién me debe plata? ¿Cuánto me debe la señora Maggie? |
 | Corregir | No, es un vestido rojo. Cambia el nombre de amigo a amigo de don Claudio. Te equivocaste |
 | Conversar | Hola, ¿cómo estás? Estoy cansada. Cuéntame un chiste |
 | Arrepentirse | Deshacer |
@@ -43,12 +46,14 @@ También se puede corregir escribiendo: se toca la costura en la lista (o el bot
 
 **Desde cuándo.** Cada costura guarda el día en que se anotó. Si llegó antes, se puede decir (“ayer llegó la señora Claudia…”) o cambiar en *Cuándo llegó*.
 
+**Deudas.** En la pestaña *Deudas* está quién debe, cuánto en total y desde qué fecha. Tocando una deuda se puede cambiar todo, descontar un pago o borrarla. Al decir que entregó una costura, aparece el botón *Quedó debiendo*, que la anota sola con el precio de esa costura.
+
 ## Lo que hay que saber
 
-- **Las costuras se guardan solo en ese teléfono.** Si se pierde el teléfono o se borran los datos de Chrome, se pierden. En *Más → Mandar respaldo* se puede enviar una copia por WhatsApp, y con *Recuperar un respaldo* se vuelve a cargar.
+- **Las costuras y las deudas se guardan solo en ese teléfono.** Si se pierde el teléfono o se borran los datos de Chrome, se pierden. En *Más → Mandar respaldo* se puede enviar una copia por WhatsApp, y con *Recuperar un respaldo* se vuelve a cargar.
 - **La voz necesita internet**, porque Chrome manda el audio a Google para convertirlo en texto. Sin internet la aplicación abre igual y se puede anotar con *Escribir*.
 - **En iPhone la voz puede fallar** cuando la aplicación está instalada en la pantalla de inicio. Está pensada para Android con Chrome.
-- Al entregar una costura se da por pagada: lo ganado es la suma de lo entregado. No lleva abonos ni deudas.
+- Al entregar una costura se da por pagada: lo ganado es la suma de lo entregado. Si alguien quedó debiendo, se anota en *Deudas*, y esa plata no se descuenta de lo ganado.
 
 ## Para quien programe
 

@@ -362,3 +362,84 @@ test('lo guardado por la versión anterior sigue sirviendo', () => {
   assert.equal(sumar(pendientes(viejo)), 15000);
   assert.equal(procesar(viejo, 'cambia el nombre de amigo a amigo de don Claudio', hoy).estado.costuras[0].cliente, 'Amigo de don Claudio');
 });
+
+// ---------- Deudas ----------
+
+const deudas = (e) => e.deudas.map((d) => `${d.persona}|${d.monto}|${d.desde}`);
+
+test('anota quién debe, cuánto y desde cuándo, con referencias largas', () => {
+  const casos = {
+    'la señora Maggie, vecina del frente, me debe 20 mil pesos': 'Señora Maggie, vecina del frente|20000|2026-12-29',
+    'señora Maggie vecina al frente 20 mil deuda': 'Señora Maggie, vecina al frente|20000|2026-12-29',
+    'el amigo de don Claudio me debe 15 mil desde el 3 de diciembre': 'Amigo de don Claudio|15000|2026-12-03',
+    'el vecino de la señora Rosa me debe 8 lucas hace dos semanas': 'Vecino de la señora Rosa|8000|2026-12-15',
+    'anota que me debe 15 mil pesos el primo de la Paola desde el 20 de octubre': 'Primo de la Paola|15000|2026-10-20',
+    'la señora que vende pan me debe 5 mil': 'Señora que vende pan|5000|2026-12-29',
+    'Rosa del kiosco me debe 3 mil': 'Rosa del kiosco|3000|2026-12-29',
+    'el hijo de la señora Carmen quedó debiendo 4 mil el viernes': 'Hijo de la señora Carmen|4000|2026-12-25',
+  };
+  for (const [frase, esperado] of Object.entries(casos)) {
+    const { e, lista } = charla(frase);
+    assert.deepEqual(deudas(e), [esperado], frase);
+    assert.deepEqual(lista, []);
+  }
+});
+
+test('pregunta lo que falta de la deuda y se puede corregir', () => {
+  const { e } = charla('anota una deuda', 'es de la señora Maggie', '12 mil', 'no, son 15 mil', 'desde el lunes');
+  assert.deepEqual(deudas(e), ['Señora Maggie|15000|2026-12-28']);
+  assert.match(charla('la señora Rosa me debe plata').r.texto, /¿Cuánto te debe la señora Rosa\?/);
+});
+
+test('un pago descuenta, el pago completo borra la deuda y deshacer la devuelve', () => {
+  const debe = 'la señora Ana me debe 10 mil';
+  assert.deepEqual(deudas(charla(debe, 'la señora Ana me pagó 4 mil').e), ['Señora Ana|6000|2026-12-29']);
+  assert.deepEqual(deudas(charla(debe, 'la señora Ana me pagó 4 mil', 'no, eran 3 mil').e), ['Señora Ana|7000|2026-12-29']);
+  assert.deepEqual(deudas(charla(debe, 'la señora Ana me pagó todo').e), []);
+  assert.deepEqual(deudas(charla(debe, 'la señora Ana me pagó', 'sí').e), []);
+  assert.deepEqual(deudas(charla(debe, 'la señora Ana me pagó todo', 'deshacer').e), ['Señora Ana|10000|2026-12-29']);
+});
+
+test('si ya debía, pregunta si se suma o es el total', () => {
+  const debe = ['la señora Ana me debe 10 mil', 'la señora Ana me debe 5 mil'];
+  assert.match(charla(...debe).r.texto, /ya te debía \$10\.000/);
+  assert.deepEqual(deudas(charla(...debe, 'súmale').e), ['Señora Ana|15000|2026-12-29']);
+  assert.deepEqual(deudas(charla(...debe, 'en total').e), ['Señora Ana|5000|2026-12-29']);
+});
+
+test('dice quién debe y cuánto', () => {
+  const debe = ['la señora Ana me debe 10 mil', 'don Luis me debe 5 mil desde ayer'];
+  assert.match(charla(...debe, 'quién me debe plata').r.texto, /\$15\.000 entre 2 personas/);
+  assert.match(charla(...debe, 'cuánto me debe don Luis').r.texto, /Don Luis te debe \$5\.000 desde ayer/);
+  assert.match(charla('quién me debe plata').r.texto, /Nadie/);
+});
+
+test('al entregar se puede decir que quedó debiendo', () => {
+  const llega = 'llegó la señora Claudia con un polerón gris para cambiar el cierre 5 mil';
+  for (const frases of [['entregué el polerón de la señora Claudia', 'quedó debiendo'], ['entregué el polerón de la señora Claudia y quedó debiendo'], ['entregué el polerón de la señora Claudia pero no me pagó']]) {
+    const { e, lista } = charla(llega, ...frases);
+    assert.deepEqual(deudas(e), ['Señora Claudia|5000|2026-12-29']);
+    assert.deepEqual(lista, []);
+  }
+});
+
+test('hablar de una deuda no bota la costura que se estaba anotando', () => {
+  const { e, lista } = charla('llegó la señora Ana con un pantalón', 'la señora Rosa me debe 5 mil', 'para basta', '3 mil');
+  assert.deepEqual(lista, ['Señora Ana|pantalón|hacer la basta|3000']);
+  assert.deepEqual(deudas(e), ['Señora Rosa|5000|2026-12-29']);
+});
+
+test('"debe quedar" y "me pagó" sin deuda no anotan deudas', () => {
+  const { e, lista } = charla('llegó la señora Ana con un pantalón que debe quedar más corto', 'para basta', '4 mil');
+  assert.deepEqual(lista, ['Señora Ana|pantalón|hacer la basta|4000']);
+  assert.deepEqual(e.deudas, []);
+  assert.deepEqual(charla('la señora Ana me pagó 5 mil').e.deudas, []);
+});
+
+test('lo guardado antes de que existieran las deudas sigue sirviendo', () => {
+  const { e } = charla('llegó la señora Ana con una falda para basta 3 mil');
+  delete e.deudas;
+  e.previo = [];
+  assert.equal(procesar(e, 'quién me debe plata', hoy).estado.deudas.length, 0);
+  assert.equal(procesar(e, 'deshacer', hoy).estado.costuras.length, 0);
+});

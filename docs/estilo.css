@@ -77,9 +77,11 @@ button { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-colo
 
 /* ---------- Lista ---------- */
 .lista { overflow-y: auto; overscroll-behavior: contain; background: var(--tiza); outline: none; }
-.pestanas { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: 1fr 1fr; background: var(--lienzo); }
+.pestanas { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: repeat(3, auto); background: var(--lienzo); }
 .pestanas button {
   min-height: 3.2rem;
+  padding: .2rem .3rem;
+  line-height: 1.15;
   border: 0;
   border-bottom: 4px solid transparent;
   background: none;
@@ -119,6 +121,25 @@ button { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-colo
 .costura .llego { color: var(--tinta-suave); }
 .costura .para { font-weight: 600; }
 .costura .para.apura { color: var(--alfiler); }
+
+.deuda {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .15rem .85rem;
+  align-items: baseline;
+  padding: .95rem 1.1rem;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.deuda:active { background: var(--lienzo); }
+.deuda:focus-visible { outline-offset: -4px; outline-color: var(--mezclilla); }
+.deuda.resalta { background: #fff3d6; }
+.deuda .persona { font-size: 1.15rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.deuda .precio { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.deuda .llego { grid-column: 1 / -1; color: var(--tinta-suave); }
+.agregar.secundario { width: calc(100% - 2.2rem); margin: 1rem 1.1rem 1.3rem; }
 
 .juntas { position: relative; }
 .juntas ul { list-style: none; padding: 0; }
@@ -211,6 +232,10 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .con-signo span { position: absolute; left: .9rem; top: 50%; translate: 0 -50%; font-size: 1.6rem; font-weight: 700; }
 .desde { color: var(--tinta-suave); margin: -.3rem 0 .8rem; }
 .desde:empty { display: none; }
+.con-boton { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; }
+.con-boton .secundario { margin: 0; min-height: 3.2rem; }
+.con-boton input { padding-left: 2rem; font-weight: 700; }
+.con-boton .con-signo span { font-size: 1.15rem; }
 .campo-precio { margin-top: .2rem; }
 .campo .casilla { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .8rem; min-height: 3rem; margin: .5rem 0 0; color: var(--tinta); }
 .campo .casilla input { width: 1.7rem; height: 1.7rem; min-height: 0; accent-color: var(--mezclilla); }
@@ -242,6 +267,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 }
 @media (max-width: 340px) {
   .opciones.en-fila button { padding-inline: .15rem; font-size: .88rem; }
+  .pestanas button { font-size: .92rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

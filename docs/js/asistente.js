@@ -1,17 +1,20 @@
 // El asistente: recibe lo que se dijo, actualiza las costuras y decide qué contestar o preguntar.
 // No toca la pantalla ni el micrófono, así se puede probar solo.
-import { entender, respuestaLibre, rasgosArreglo, rasgosPrenda, mismaPersona, nombresDe, aFecha, cantidadDe, fechaEn, leerCambio, campoEn, reclama, preguntaLlegada, QUE_LLEGO } from './entender.js';
+import { entender, respuestaLibre, rasgosArreglo, rasgosPrenda, mismaPersona, nombresDe, aFecha, cantidadDe, fechaEn, leerCambio, campoEn, reclama, nombreCompleto, preguntaLlegada, QUE_LLEGO } from './entender.js';
 import { mayuscula, sinTildes } from './texto.js';
 import { conversar } from './charla.js';
+import { decir, foto, guardarPrevio, SI_NO } from './respuesta.js';
+import { deDeudas, responderDeuda, corregirDeuda, totalDeudas } from './deudas.js';
 import { pendientes, tienePrecio, delConjunto, sumar, cobrado, ganado, ordenar, revisarConjuntos, ponerTotal, ponerAparte } from './cuentas.js';
 import {
-  SIN_NOMBRE, plata, paraHablar, deQuien, quien, conArticulo, queda, quedaEntregada, contar, contarPrendas, unir,
+  SIN_NOMBRE, plata, deQuien, quien, conArticulo, queda, quedaEntregada, contar, contarPrendas, unir,
   describir, describirSinCliente, decirFecha, diasHasta, diaDeLlegada, decirLlegada,
 } from './frases.js';
 
 // `ultimas`: ids de lo último que se anotó o cambió, para entender "no, era un pantalón".
 // `tema`: si la conversación quedó en algo ("¿y tú, cómo estás?"). `vuelta`: para no repetir siempre la misma frase.
-export const estadoInicial = () => ({ costuras: [], sig: 1, pend: null, previo: null, ultimas: [], tema: null, vuelta: 0 });
+// `entregado`: { cliente, total } de la última entrega, y `ultimaDeuda` su id: para entender "quedó debiendo" o "no, son 15 mil".
+export const estadoInicial = () => ({ costuras: [], deudas: [], sig: 1, pend: null, previo: null, ultimas: [], entregado: null, ultimaDeuda: null, tema: null, vuelta: 0 });
 
 const a = (frase) => (frase.startsWith('el ') ? `al ${frase.slice(3)}` : `a ${frase}`);
 const unaPersona = (cs) => cs.every((c) => c.cliente === cs[0].cliente);
@@ -20,18 +23,7 @@ const alMediodia = (fecha) => {
   return new Date(y, m - 1, d, 12);
 };
 
-function decir(e, texto, extra = {}) {
-  const { opciones = [], resalta = [], hecho = null } = extra;
-  // Se recuerda la pregunta (lo último que va entre signos) para retomarla después de una interrupción.
-  if (e.pend && !e.pend.pregunta) e.pend.pregunta = { texto: texto.slice(Math.max(0, texto.lastIndexOf('¿'))), opciones, resalta };
-  return { estado: e, respuesta: { texto, habla: paraHablar(extra.habla ?? texto), opciones, escuchar: Boolean(e.pend), resalta, hecho } };
-}
-
 // ---------- Cambios sobre las costuras ----------
-
-function guardarPrevio(e) {
-  e.previo = structuredClone(e.costuras);
-}
 
 const buscarId = (e, id) => e.costuras.find((c) => c.id === id);
 const recientes = (e) => e.ultimas.map((id) => buscarId(e, id)).filter(Boolean);
@@ -50,6 +42,7 @@ function anotar(e, borrador, ahora) {
     entregada: null,
   }));
   e.costuras.push(...nuevas);
+  e.entregado = null;
   e.ultimas = nuevas.map((c) => c.id);
   if (borrador.total) ponerTotal(e, nuevas, borrador.total);
 
@@ -93,6 +86,8 @@ function preguntarSiEsPorTodo(e, ids, valor, antes, extra) {
   });
 }
 
+const QUEDO_DEBIENDO = { texto: 'Quedó debiendo', dice: 'quedó debiendo' };
+
 function entregar(e, ids, ahora, precio = null, porTodo = false) {
   guardarPrevio(e);
   const cs = ids.map((id) => buscarId(e, id));
@@ -101,6 +96,7 @@ function entregar(e, ids, ahora, precio = null, porTodo = false) {
     else ponerAparte(e, cs[0], precio);
   } else if (precio !== null && unaPersona(cs)) ponerTotal(e, cs, precio);
   for (const c of cs) c.entregada = ahora.toISOString();
+  e.entregado = unaPersona(cs) ? { cliente: cs[0].cliente, total: cobrado(e, cs), ids } : null;
   e.pend = null;
   e.ultimas = [];
   const texto = cs.length === 1
@@ -119,7 +115,7 @@ function entregar(e, ids, ahora, precio = null, porTodo = false) {
     texto,
     total || !aMedias ? `Son ${plata(total)}.` : '',
     aMedias ? `Todavía te queda ${unir(faltan.map((x) => conArticulo(x.prenda)))}. Los ${plata(aMedias.junto.total)} son por todo, así que los cuento cuando entregues el resto.` : '',
-  ].filter(Boolean).join(' '), { hecho: 'entregada' });
+  ].filter(Boolean).join(' '), { hecho: 'entregada', opciones: total && e.entregado ? [QUEDO_DEBIENDO] : [] });
 }
 
 const decirTotal = (cs, total) => `Listo, son ${plata(total)} por ${unir(cs.map((c) => conArticulo(c.prenda)))} ${deQuien(cs[0].cliente)}, todo junto.`;
@@ -150,8 +146,6 @@ function borrar(e, ids) {
   e.ultimas = [];
   return decir(e, ids.length === 1 ? `Listo, borré ${conArticulo(c.prenda)} ${deQuien(c.cliente)}.` : `Listo, borré ${contar(ids.length)}.`, { hecho: 'borrada' });
 }
-
-const SI_NO = [{ texto: 'Sí', dice: 'sí' }, { texto: 'No', dice: 'no' }];
 
 // `dato`: el precio que se dijo, o { campo, valor } si se está corrigiendo algo.
 function confirmar(e, accion, ids, pregunta, dato = null) {
@@ -189,15 +183,7 @@ function preguntarCambio(e, ids, campo = null, antes = '') {
   });
 }
 
-const conocidos = (e) => [...new Set(e.costuras.flatMap((c) => nombresDe(c.cliente)))];
-
-// Si al reconocer el nombre quedaron palabras afuera ("la señora Ana que vive al frente"), se guarda tal como se dijo.
-function nombreCompleto(cliente, texto) {
-  const literal = respuestaLibre(texto, 'cliente');
-  const largo = (t) => t?.split(' ').length ?? 0;
-  const cuentaOtraCosa = /\b(dijo|quiere|queria|necesita|trajo|vino|viene|paso|pasa)\b/.test(sinTildes(texto));
-  return largo(literal) > largo(cliente) && !(cliente && cuentaOtraCosa) ? literal : cliente;
-}
+const conocidos = (e) => [...new Set([...e.costuras.map((c) => c.cliente), ...e.deudas.map((d) => d.persona)].flatMap(nombresDe))];
 
 function leerValor(e, campo, texto, ahora) {
   if (!texto.trim()) return null;
@@ -445,8 +431,23 @@ function empezarAnotacion(e, r, ahora, antes) {
   return seguirAnotando(e, borrador, ahora, antes);
 }
 
+// Se habló de una deuda a la mitad de una costura: después se sigue con la costura.
+function seguirCostura(e, borrador, res) {
+  if (!borrador) return res;
+  if (!e.pend) return preguntarFaltante(e, borrador, res.respuesta.texto);
+  if (e.pend.tipo === 'deuda') e.pend.luego = borrador;
+  return res;
+}
+
 function responderFaltante(e, r, ahora) {
   const { campo, i, borrador } = e.pend;
+  if (r.deuda?.segura) {
+    const pend = e.pend;
+    const cliente = r.cliente ?? (r.deuda.accion === 'ver' ? null : borrador.cliente);
+    const res = deDeudas(e, { ...r, cliente }, ahora);
+    if (res) return seguirCostura(e, borrador, res);
+    e.pend = pend;
+  }
   const p = borrador.piezas[i];
   if (campo === 'cliente' && r.cliente && !r.piezas.length && r.precio === null && !r.fecha && !r.desde) r.cliente = nombreCompleto(r.cliente, r.texto);
   if (r.cancela || r.tipo === 'deshacer') {
@@ -531,11 +532,12 @@ function responderPrecio(e, r, ahora) {
     return nuevaOrden(e, r, ahora);
   }
   // Deshacer el precio no debe borrar la costura.
-  const antes = structuredClone(e.costuras);
+  const antes = foto(e);
   const listo = (texto) => {
     e.pend = null;
     if (!alEntregar) e.previo = antes;
-    return decir(e, texto, { resalta: alEntregar ? [] : ids, hecho: 'precio' });
+    else if (e.entregado) e.entregado.total = cobrado(e, e.entregado.ids.map((id) => buscarId(e, id)).filter(Boolean));
+    return decir(e, texto, { resalta: alEntregar ? [] : ids, hecho: 'precio', opciones: alEntregar && e.entregado?.total ? [QUEDO_DEBIENDO] : [] });
   };
 
   if (r.precio !== null && r.cadaUno) {
@@ -713,14 +715,15 @@ function consultar(e, r, ahora) {
     if (!hechas.length) return decir(e, `${cuando} todavía no has entregado costuras.`);
     const aMedias = sumar(hechas.filter((c) => c.junto && delConjunto(e, c).some((x) => !x.entregada)));
     return decir(e, `${cuando} has entregado ${contar(hechas.length)} y has ganado ${plata(cobrado(e, hechas))}.` +
-      (aMedias ? ` No conté ${plata(aMedias)} de un encargo que todavía no entregas completo.` : ''));
+      (aMedias ? ` No conté ${plata(aMedias)} de un encargo que todavía no entregas completo.` : '') +
+      (e.deudas.length ? ` Y en deudas todavía te deben ${plata(totalDeudas(e))}.` : ''));
   }
 
   if (!cs.length) return decir(e, 'No tienes costuras pendientes. ¡Todo al día!');
 
   if (r.cliente) {
     const suyas = cs.filter((c) => mismaPersona(r.cliente, c.cliente));
-    if (!suyas.length) return decir(e, `No tengo costuras pendientes ${deQuien(r.cliente)}.`);
+    if (!suyas.length) return decir(e, r.deuda ? `${mayuscula(quien(r.cliente))} no te debe nada, y no tiene costuras pendientes.` : `No tengo costuras pendientes ${deQuien(r.cliente)}.`);
     const sinPrecio = suyas.filter((c) => !tienePrecio(c)).length;
     const texto = `${mayuscula(quien(suyas[0].cliente))} tiene ${contar(suyas.length)}${sumar(suyas) ? `, son ${plata(sumar(suyas))}` : ''}.`;
     const mismoDia = suyas.every((c) => diaDeLlegada(c) === diaDeLlegada(suyas[0]));
@@ -753,11 +756,14 @@ function ayuda(e) {
 
 function deshacer(e) {
   if (!e.previo) return decir(e, 'No hay nada que deshacer.');
-  e.costuras = e.previo;
+  const deDeuda = !Array.isArray(e.previo) && JSON.stringify(e.previo.costuras) === JSON.stringify(e.costuras);
+  // Antes solo se guardaban las costuras.
+  Object.assign(e, Array.isArray(e.previo) ? { costuras: e.previo } : e.previo);
   e.previo = null;
   e.pend = null;
   e.ultimas = [];
-  return decir(e, 'Listo, lo dejé como estaba antes.', { hecho: 'deshecho' });
+  e.entregado = null;
+  return decir(e, 'Listo, lo dejé como estaba antes.', { hecho: 'deshecho', vista: deDeuda ? 'deudas' : 'pendientes' });
 }
 
 // ---------- Orden nueva ----------
@@ -792,7 +798,7 @@ function nuevaOrden(e, r, ahora) {
     if (juntas) return ponerPrecio(e, juntas.map((c) => c.id), r.precio);
   }
   if (cs.length && (hayDatos || r.desde) && !completa && (r.no || /^(corrige|corregir|era|es|son|perdon|quise|digo|me equivoque)\b/.test(sinTildes(r.texto)))) {
-    const antes = structuredClone(e.costuras);
+    const antes = foto(e);
     const tocadas = corregir(e, r, cs);
     if (tocadas) {
       if (r.precio !== null) tocadas.length > 1 ? ponerTotal(e, tocadas, r.precio) : ponerAparte(e, tocadas[0], r.precio);
@@ -845,7 +851,11 @@ export function procesar(estado, texto, ahora = new Date()) {
   const { tema } = e;
   e.tema = null;
   e.vuelta++;
-  const pregunta = e.pend ? (e.pend.tipo === 'falta' || e.pend.tipo === 'cambio' ? e.pend.campo : e.pend.tipo) : null;
+  const { pend } = e;
+  const pregunta = !pend ? null
+    : pend.tipo === 'falta' || pend.tipo === 'cambio' ? pend.campo
+      : pend.tipo === 'deuda' ? { persona: 'cliente', cual: 'cliente', monto: 'precio', abono: 'precio' }[pend.falta] ?? 'deuda'
+        : pend.tipo;
   const r = entender(texto, { hoy: ahora, conocidos: conocidos(e), pregunta });
   if (r.tipo === 'nada') return decir(e, 'No te escuché. Toca el botón y háblame de nuevo.');
   if (e.pend && r.tipo === 'deshacer' && e.pend.tipo !== 'falta') return deshacer(e);
@@ -853,7 +863,7 @@ export function procesar(estado, texto, ahora = new Date()) {
   const charla = conversacion(e, r, ahora, tema);
   if (charla) return charla;
 
-  const res = atenderOrden(e, r, ahora);
+  const res = conDeudaAparte(e, r, ahora) ?? atenderOrden(e, r, ahora);
   // "Hola, llegó la señora Claudia…": también se saluda.
   if (/^(hola|buenos dias|buenas tardes|buenas noches|buenas)\b/.test(sinTildes(r.texto).trim())) {
     res.respuesta.texto = `¡Hola! ${res.respuesta.texto}`;
@@ -862,7 +872,50 @@ export function procesar(estado, texto, ahora = new Date()) {
   return res;
 }
 
+// "Entregué la falda de la señora Ana y quedó debiendo 3 mil": son dos cosas en una frase.
+function conDeudaAparte(e, r, ahora) {
+  if (r.deuda?.accion !== 'anotar' || !['entrega', 'llegada'].includes(r.tipo)) return null;
+  const partes = r.texto.match(/^(.+?)[\s,.;]+((?:y |pero )?(?:todavía |ya |aún )?(?:me |no )?(?:qued[oó]|dej[oó]|sigue|debe|me pag[oó]|ha pagado|me ha pagado)(?: me)?(?: debiendo)?(?=[\s,.]|$).*)$/iu);
+  if (!partes) return null;
+  const uno = entender(partes[1], { hoy: ahora, conocidos: conocidos(e) });
+  const dos = entender(partes[2], { hoy: ahora, conocidos: conocidos(e) });
+  if (!dos.deuda || !['entrega', 'llegada'].includes(uno.tipo) || !(uno.cliente || uno.prendas.length)) return null;
+  const antes = foto(e);
+  const primera = atenderOrden(e, uno, ahora);
+  const pend = e.pend;
+  const cliente = e.entregado?.cliente ?? (uno.tipo === 'llegada' ? uno.cliente : null);
+  if (!cliente || (pend && dos.precio === null)) return primera;
+  e.pend = null;
+  const segunda = deDeudas(e, { ...dos, cliente: dos.cliente ?? cliente, tipo: 'datos', deuda: { ...dos.deuda, segura: true, suma: true } }, ahora);
+  if (!segunda) return Object.assign(e, { pend }) && primera;
+  // Si la costura dejó una pregunta (el precio), se sigue con esa.
+  e.pend = pend ?? e.pend;
+  e.previo = antes;
+  const deuda = segunda.respuesta.texto;
+  const textos = pend ? [deuda, primera.respuesta.texto.replace(/^Listo, anoté/, 'También anoté')] : [primera.respuesta.texto, deuda.replace(/^Listo, anoté/, 'Y anoté')];
+  return decir(e, textos.join(' '), pend ? { ...primera.respuesta, habla: undefined } : { ...segunda.respuesta, habla: undefined });
+}
+
 function atenderOrden(e, r, ahora) {
+  if (/\b(le|les) debo\b/.test(sinTildes(r.texto)) && r.precio !== null && !r.prendas.length) {
+    return decir(e, 'Yo anoto lo que te deben a ti. Lo que debes tú todavía no lo sé llevar.');
+  }
+  const ultima = e.ultimaDeuda;
+  e.ultimaDeuda = null;
+  if (e.pend?.tipo === 'deuda') {
+    const otra = r.deuda?.segura && r.cliente && (r.precio !== null || r.deuda.accion !== 'anotar');
+    if (!otra && !(esOrdenNueva(r) && (r.prendas.length || r.tipo !== 'llegada') && r.tipo !== 'borrar')) {
+      const { luego } = e.pend;
+      return seguirCostura(e, luego, responderDeuda(e, r, ahora));
+    }
+    e.pend = null;
+  }
+  if (e.pend?.tipo !== 'falta') {
+    const corregida = ultima && !e.pend && corregirDeuda(e, ultima, r, ahora);
+    if (corregida) return corregida;
+    const deuda = r.arreglos.length && r.tipo === 'llegada' ? null : deDeudas(e, r, ahora);
+    if (deuda) return deuda;
+  }
   const conDatos = r.prendas.length || r.arreglos.length || r.cliente;
   if (r.tipo !== 'llegada' && r.tipo !== 'consulta' && r.tipo !== 'deshacer') {
     const cambio = leerCambio(r.texto);
@@ -904,7 +957,7 @@ function atenderOrden(e, r, ahora) {
 
 // Saludos y conversación. Si había una pregunta esperando, contesta y la vuelve a hacer.
 function conversacion(e, r, ahora, tema) {
-  const deCosturas = ['llegada', 'entrega', 'borrar', 'deshacer', 'precio', 'ayuda'].includes(r.tipo) || r.prendas.some((p) => !p.desconocida) || r.cliente || r.precio !== null || reclama(r.texto);
+  const deCosturas = ['llegada', 'entrega', 'borrar', 'deshacer', 'precio', 'ayuda'].includes(r.tipo) || r.prendas.some((p) => !p.desconocida) || r.cliente || r.precio !== null || r.deuda || reclama(r.texto);
   const contesta = e.pend && (r.si || r.no || r.noSabe || r.cancela || r.ps.length > 6);
   if (deCosturas || contesta) return null;
   const vencen = pendientes(e).filter((c) => c.para && c.para <= aFecha(ahora)).length;
@@ -918,7 +971,7 @@ function conversacion(e, r, ahora, tema) {
   e.tema = charla.tema;
   if (!e.pend) return decir(e, charla.texto);
   const { pregunta } = e.pend;
-  return decir(e, [charla.texto, pregunta && `Volviendo a la costura: ${pregunta.texto}`].filter(Boolean).join(' '), pregunta ? { opciones: pregunta.opciones, resalta: pregunta.resalta } : {});
+  return decir(e, [charla.texto, pregunta && `Volviendo a la ${e.pend.tipo === 'deuda' ? 'deuda' : 'costura'}: ${pregunta.texto}`].filter(Boolean).join(' '), pregunta ? { opciones: pregunta.opciones, resalta: pregunta.resalta, vista: pregunta.vista } : {});
 }
 
 // Lo mismo, pero tocando la pantalla en vez de hablar.
@@ -943,7 +996,7 @@ export const tocar = {
   // `cambios`: lo que se haya editado en la misma pantalla antes de entregar.
   entregar(estado, id, ahora = new Date(), cambios = {}) {
     const e = structuredClone(estado);
-    const antes = structuredClone(e.costuras);
+    const antes = foto(e);
     aplicar(e, buscarId(e, id), cambios);
     const res = entregar(e, [id], ahora);
     res.estado.previo = antes;
@@ -975,8 +1028,9 @@ export const tocar = {
   },
   soltarPregunta(estado) {
     const e = structuredClone(estado);
-    const habia = e.pend?.tipo;
+    const { tipo: habia, luego } = e.pend ?? {};
     e.pend = null;
+    if (luego) return preguntarFaltante(e, luego, 'Ya, no anoté la deuda.');
     return decir(e, habia === 'falta' ? 'Ya, no anoté nada.' : 'Ya, no cambié nada.');
   },
 };

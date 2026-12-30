@@ -59,11 +59,15 @@ export function decirFecha(f, ahora) {
 
 // Día en que llegó la costura (`llego` guarda también la hora).
 export const diaDeLlegada = (c) => aFecha(new Date(c.llego));
-export function decirLlegada(c, ahora, { corta = false } = {}) {
-  const f = diaDeLlegada(c);
+export const decirLlegada = (c, ahora, op) => decirDesde(diaDeLlegada(c), ahora, op);
+
+// Una fecha que ya pasó, y hace cuánto: "el lunes 3 de diciembre, hace 26 días".
+export function decirDesde(f, ahora, { corta = false } = {}) {
   const dias = -diasHasta(f, ahora);
   if (dias <= 1) return decirFecha(f, ahora);
   const d = leerDia(f);
   // En la lista, "hace 3 días" no se parte en dos líneas.
-  return corta ? `el ${d.getDate()} de ${MES[d.getMonth()]}, hace\u00a0${dias}\u00a0días` : `${decirFecha(f, ahora)}, hace ${dias} días`;
+  const hace = dias < 60 ? `hace ${dias} días` : `hace ${Math.floor(dias / 30.4)} meses`;
+  const año = dias > 300 ? ` de ${d.getFullYear()}` : '';
+  return corta ? `el ${d.getDate()} de ${MES[d.getMonth()]}${año}, ${hace.replaceAll(' ', '\u00a0')}` : `${decirFecha(f, ahora)}${año}, ${hace}`;
 }

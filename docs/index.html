@@ -28,6 +28,7 @@
     <div class="pestanas" role="tablist" aria-label="Costuras">
       <button role="tab" id="tab-pendientes" aria-controls="contenido" aria-selected="true">Por hacer</button>
       <button role="tab" id="tab-entregadas" aria-controls="contenido" aria-selected="false">Entregadas</button>
+      <button role="tab" id="tab-deudas" aria-controls="contenido" aria-selected="false">Deudas</button>
     </div>
     <div id="contenido" role="tabpanel" aria-labelledby="tab-pendientes"></div>
   </main>
@@ -87,6 +88,36 @@
     </form>
   </dialog>
 
+  <dialog class="hoja" id="deuda" aria-labelledby="deuda-titulo">
+    <form method="dialog" id="deuda-form">
+      <div class="hoja-cabeza">
+        <h2 id="deuda-titulo"></h2>
+        <button class="cerrar" type="button" data-cerrar aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <p class="desde" id="deuda-desde"></p>
+      <div class="campo campo-precio">
+        <label for="q-monto">Cuánto debe en total</label>
+        <div class="con-signo"><span aria-hidden="true">$</span><input id="q-monto" inputmode="numeric" autocomplete="off" required></div>
+      </div>
+      <div id="q-pagos">
+        <button class="principal" type="button" id="q-todo">Ya me pagó todo</button>
+        <div class="campo">
+          <label for="q-pago">Me pagó una parte</label>
+          <div class="con-boton">
+            <div class="con-signo"><span aria-hidden="true">$</span><input id="q-pago" inputmode="numeric" autocomplete="off"></div>
+            <button class="secundario" type="button" id="q-descontar">Descontar</button>
+          </div>
+        </div>
+      </div>
+      <div class="campo"><label for="q-persona">Quién debe</label><textarea id="q-persona" rows="2" autocomplete="off" autocapitalize="sentences" placeholder="Señora Maggie, vecina del frente" required></textarea></div>
+      <div class="campo"><label for="q-desde">Desde qué fecha</label><input id="q-desde" type="date" required></div>
+      <button type="submit" id="q-guardar"></button>
+      <button class="peligro" type="button" id="q-borrar">Borrar deuda</button>
+    </form>
+  </dialog>
+
   <dialog class="hoja" id="mas" aria-labelledby="mas-titulo">
     <div class="hoja-cabeza">
       <h2 id="mas-titulo">Ayuda y ajustes</h2>
@@ -106,20 +137,25 @@
       <dd>¿Qué tengo pendiente?</dd>
       <dd>¿Desde cuándo tengo lo de la señora Claudia?</dd>
       <dd>¿Qué tengo para mañana?</dd>
-      <dd>¿Cuánto me debe la señora Claudia?</dd>
       <dd>¿Cuánto gané este mes?</dd>
+      <dt>Cuando alguien te debe plata</dt>
+      <dd>La señora Maggie, vecina del frente, me debe 20 mil desde el lunes</dd>
+      <dd>La señora Maggie me pagó 5 mil</dd>
+      <dd>La señora Maggie me pagó todo</dd>
+      <dd>¿Quién me debe plata?</dd>
+      <dd>¿Cuánto me debe la señora Maggie?</dd>
       <dt>Si algo quedó mal</dt>
       <dd>No, es un vestido rojo</dd>
       <dd>Cambia el nombre de amigo a amigo de don Claudio</dd>
       <dd>Deshacer</dd>
-      <dd class="nota">También puedes tocar la costura en la lista y escribir lo que quieras cambiar.</dd>
+      <dd class="nota">También puedes tocar la costura o la deuda en la lista y escribir lo que quieras cambiar.</dd>
     </dl>
     <h2>Ajustes</h2>
     <label class="interruptor"><span>El asistente responde en voz alta</span><input type="checkbox" id="con-voz" role="switch"></label>
     <button class="secundario" type="button" id="revisar">Revisar el micrófono</button>
     <button class="secundario" type="button" id="instalar" hidden>Instalar en el teléfono</button>
     <h2>Respaldo</h2>
-    <p>Las costuras se guardan solo en este teléfono. Manda un respaldo de vez en cuando para no perderlas si el teléfono falla.</p>
+    <p>Las costuras y las deudas se guardan solo en este teléfono. Manda un respaldo de vez en cuando para no perderlas si el teléfono falla.</p>
     <button class="secundario" type="button" id="respaldar">Mandar respaldo</button>
     <button class="secundario" type="button" id="recuperar">Recuperar un respaldo</button>
     <input type="file" id="archivo" accept=".json,.txt,application/json,text/plain" hidden>

@@ -3,14 +3,41 @@ const Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition;
 export const puedeOir = Boolean(Reconocedor);
 const puedeHablar = 'speechSynthesis' in window;
 
-// Algunos Android repiten el texto acumulado en cada resultado; aquí se junta sin duplicar.
-export function juntar(trozos) {
+const enPalabras = (t) => t.toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N}\s]/gu, '').split(/\s+/).filter(Boolean);
+const empiezaCon = (largo, corto) => corto.every((p, i) => largo[i] === p);
+// ¿Es la misma frase, que se va completando o corrigiendo? "llego la" → "llegó la señora"
+function mismaFrase(a, b) {
+  const [x, y] = [enPalabras(a), enPalabras(b)];
+  if (empiezaCon(x, y) || empiezaCon(y, x)) return true;
+  const iguales = x.filter((p) => y.includes(p)).length;
+  return y.length >= x.length && iguales >= Math.ceil(x.length / 2);
+}
+// Agrega un trozo al final, salvo que ya esté o que traiga de nuevo todo lo anterior.
+function agregar(texto, trozo) {
+  const [x, y] = [enPalabras(texto), enPalabras(trozo)];
+  if (empiezaCon(y, x)) return trozo;
+  if (empiezaCon([...x].reverse(), [...y].reverse())) return texto;
+  return `${texto} ${trozo}`;
+}
+
+// Junta los resultados de una sesión. Lo definitivo se queda; un avance se reemplaza por el siguiente.
+// Los Chrome viejos de Android marcan los avances como definitivos, pero con confianza 0.
+export function juntar(resultados) {
   let texto = '';
-  for (const t of trozos.map((x) => x.trim()).filter(Boolean)) {
-    if (t.toLowerCase().startsWith(texto.toLowerCase())) texto = t;
-    else if (!texto.toLowerCase().endsWith(t.toLowerCase())) texto += ` ${t}`;
+  let avance = '';
+  for (const r of resultados) {
+    const trozo = r[0].transcript.trim();
+    if (!trozo) continue;
+    if (r.isFinal && r[0].confidence > 0) {
+      if (avance && !mismaFrase(avance, trozo)) texto = agregar(texto, avance);
+      avance = '';
+      texto = agregar(texto, trozo);
+    } else {
+      if (avance && !mismaFrase(avance, trozo)) texto = agregar(texto, avance);
+      avance = trozo;
+    }
   }
-  return texto.trim();
+  return (avance ? agregar(texto, avance) : texto).trim();
 }
 
 // Lo que fue pasando con el micrófono la última vez. Sirve para saber por qué falló en un teléfono que no tenemos a mano.
@@ -24,12 +51,18 @@ const GRAVES = new Set(['not-allowed', 'service-not-allowed', 'audio-capture', '
 const IDIOMAS = ['es-CL', 'es-US', 'es-ES'];
 let idioma = 0;
 
+// De corrido, el micrófono queda abierto durante las pausas. Importa porque Android toca un sonido
+// cada vez que lo abre o lo cierra, y eso no se puede silenciar desde una página: mientras menos veces, mejor.
+// Si en este teléfono no resulta, se vuelve a escuchar frase por frase.
+let deCorrido = true;
+let sinEntender = 0;
+
 let sesion = null;
 
-// Escucha hasta que se llame a terminarDeEscuchar(). El teléfono corta solo en cada silencio:
-// cuando eso pasa se vuelve a abrir y se sigue juntando lo dicho.
+// Escucha hasta que se llame a terminarDeEscuchar(). Si el teléfono igual corta en un silencio,
+// se vuelve a abrir y se sigue juntando lo dicho. Tras `silencio` ms sin oír nada, termina solo.
 // Devuelve { texto, error }: puede traer las dos cosas si algo falló después de alcanzar a oír.
-export function escuchar({ alOir = () => {}, alAbrir = () => {}, alSonar = () => {}, silencio = 20000 } = {}) {
+export function escuchar({ alOir = () => {}, alAbrir = () => {}, alSonar = () => {}, silencio = 60000 } = {}) {
   dejarDeEscuchar();
   registro = [];
   inicio = Date.now();
@@ -38,6 +71,7 @@ export function escuchar({ alOir = () => {}, alAbrir = () => {}, alSonar = () =>
     let ultimoAviso = Date.now();
     let fallidas = 0;
     let cierre = null;
+    let huboVoz = false;
     const yo = { rec: null, terminando: false, reabrir: null };
     sesion = yo;
 
@@ -46,6 +80,9 @@ export function escuchar({ alOir = () => {}, alAbrir = () => {}, alSonar = () =>
       sesion = null;
       clearTimeout(cierre);
       clearTimeout(yo.reabrir);
+      clearInterval(vigia);
+      sinEntender = dicho ? 0 : sinEntender + (deCorrido && huboVoz);
+      if (sinEntender >= 2) deCorrido = false;
       apuntar(`fin: ${error ?? 'bien'}${dicho ? ', con texto' : ', sin texto'}`);
       listo({ texto: dicho, error });
     };
@@ -59,30 +96,38 @@ export function escuchar({ alOir = () => {}, alAbrir = () => {}, alSonar = () =>
       try { yo.rec.stop(); } catch { acabar(dicho ? null : 'no-speech'); }
     };
 
+    // Frase por frase el teléfono suena cada vez que reabre: ahí se espera menos.
+    const limite = () => (deCorrido ? silencio : Math.min(silencio, 20000));
+    // De corrido el teléfono puede no cortar nunca: el límite de silencio se vigila aparte.
+    const vigia = setInterval(() => {
+      if (sesion !== yo) return clearInterval(vigia);
+      if (Date.now() - ultimoAviso > limite()) yo.terminar();
+    }, Math.min(1000, silencio));
+
     const abrir = () => {
       if (sesion !== yo) return;
       const rec = new Reconocedor();
       yo.rec = rec;
       rec.lang = IDIOMAS[idioma];
       rec.interimResults = true;
-      // En Android "continuous" entrega los avances como definitivos y duplica palabras: mejor reabrir.
-      rec.continuous = false;
+      rec.continuous = deCorrido;
       const antes = dicho;
       let abrio = false;
       let error = null;
       rec.onaudiostart = rec.onstart = () => {
-        if (!abrio) apuntar(`micrófono abierto (${rec.lang})`);
+        if (!abrio) apuntar(`micrófono abierto (${rec.lang}${rec.continuous ? ', de corrido' : ''})`);
         abrio = true;
         alAbrir();
       };
       rec.onsoundstart = () => apuntar('hay sonido');
       rec.onspeechstart = () => {
         apuntar('hay voz');
+        huboVoz = true;
         ultimoAviso = Date.now();
         alSonar();
       };
       rec.onresult = (ev) => {
-        const parte = juntar([...ev.results].map((r) => r[0].transcript));
+        const parte = juntar([...ev.results]);
         if (!parte) return;
         if (dicho === antes) apuntar('entendió palabras');
         ultimoAviso = Date.now();
@@ -102,10 +147,17 @@ export function escuchar({ alOir = () => {}, alAbrir = () => {}, alSonar = () =>
           return abrir();
         }
         if (yo.terminando) return acabar(dicho ? null : GRAVES.has(error) ? error : 'no-speech');
+        // Con estas fallas puede que solo falle el modo de corrido: se prueba una vez de la otra forma.
+        if (deCorrido && !dicho && ['service-not-allowed', 'audio-capture', 'no-arranca'].includes(error)) {
+          deCorrido = false;
+          yo.reabrir = setTimeout(abrir, 250);
+          return;
+        }
         if (GRAVES.has(error)) return acabar(error);
         fallidas = abrio ? 0 : fallidas + 1;
+        if (fallidas === 2) deCorrido = false;
         if (fallidas >= 3) return acabar('no-arranca');
-        if (Date.now() - ultimoAviso > silencio) return acabar(dicho ? null : 'no-speech');
+        if (Date.now() - ultimoAviso > limite()) return acabar(dicho ? null : 'no-speech');
         // Un respiro: Android necesita soltar el micrófono antes de volver a tomarlo.
         yo.reabrir = setTimeout(abrir, 250);
       };

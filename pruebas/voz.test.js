@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 // Un reconocedor de mentira: cada sesión sigue un guion [demora, evento, dato].
 let guiones = [];
 let creados = [];
+const resultado = (x, confidence = 0.9) => (x.listo ? Object.assign([{ transcript: x.listo, confidence }], { isFinal: true }) : Object.assign([{ transcript: x, confidence }], { isFinal: false }));
 class Falso {
   start() {
     creados.push(this);
@@ -11,7 +12,8 @@ class Falso {
     this.relojes = this.guion.map(([ms, tipo, dato]) => setTimeout(() => this.emitir(tipo, dato), ms));
   }
   emitir(tipo, dato) {
-    if (tipo === 'result') this.onresult?.({ results: [].concat(dato).map((transcript) => [{ transcript }]) });
+    // Un texto suelto es un avance; { listo: '…' } es definitivo.
+    if (tipo === 'result') this.onresult?.({ results: [].concat(dato).map((x) => resultado(x)) });
     else this[`on${tipo}`]?.({ error: dato });
   }
   stop() {
@@ -39,6 +41,21 @@ test('sigue escuchando después de una pausa y junta todo hasta que se toca el b
   assert.equal(creados.length, 2);
 });
 
+test('de corrido no se cierra en las pausas: el micrófono se abre una sola vez', async () => {
+  preparar([[0, 'start'], [5, 'result', [{ listo: 'llegó la señora Claudia' }]], [400, 'result', [{ listo: 'llegó la señora Claudia' }, { listo: 'con un polerón gris' }]]]);
+  const p = voz.escuchar();
+  await espera(450);
+  voz.terminarDeEscuchar();
+  assert.equal((await p).texto, 'llegó la señora Claudia con un polerón gris');
+  assert.equal(creados.length, 1);
+  assert.equal(creados[0].continuous, true);
+});
+
+test('de corrido, el límite de silencio igual se respeta', async () => {
+  preparar([[0, 'start'], [5, 'result', 'cinco mil']]);
+  assert.deepEqual(await voz.escuchar({ silencio: 150 }), { texto: 'cinco mil', error: null });
+});
+
 test('usa lo que llega justo después de tocar para terminar', async () => {
   preparar([[0, 'start'], [5, 'result', 'cinco']]);
   const p = voz.escuchar();
@@ -63,9 +80,10 @@ test('un silencio largo termina solo, sin inventar texto', async () => {
 
 test('una falla grave se informa y no insiste', async () => {
   for (const falla of ['not-allowed', 'service-not-allowed', 'audio-capture', 'network']) {
-    preparar([[0, 'error', falla], [1, 'end']]);
+    preparar([[0, 'error', falla], [1, 'end']], [[0, 'error', falla], [1, 'end']]);
     assert.deepEqual(await voz.escuchar(), { texto: '', error: falla });
-    assert.equal(creados.length, 1);
+    // Si la falla puede ser del modo de corrido, prueba una sola vez más de la otra forma.
+    assert.ok(creados.length <= 2);
   }
 });
 
@@ -76,7 +94,17 @@ test('si nunca alcanza a abrir, lo dice en vez de quedarse pegado', async () => 
 });
 
 test('no duplica cuando Android repite lo acumulado', () => {
-  assert.equal(voz.juntar(['llegó', 'llegó la', 'llegó la señora']), 'llegó la señora');
+  const juntar = (...xs) => voz.juntar(xs.map((x) => resultado(x)));
+  // Chrome viejo: los avances vienen como definitivos, con confianza 0.
+  const viejo = (...xs) => voz.juntar(xs.map((x) => resultado({ listo: x }, 0)));
+  assert.equal(juntar('llegó', 'llegó la', 'llegó la señora'), 'llegó la señora');
+  assert.equal(viejo('llegó', 'llego la', 'llegó la señora Claudia', 'con', 'con un', 'con un polerón gris'), 'llegó la señora Claudia con un polerón gris');
+  assert.equal(viejo('llegó la señora', 'llegó la señora Claudia', 'llegó la señora Claudia con un polerón'), 'llegó la señora Claudia con un polerón');
+  assert.equal(voz.juntar([resultado({ listo: 'yego la señora' }, 0), resultado({ listo: 'llegó la señora Ana' })]), 'llegó la señora Ana');
+  // Chrome nuevo: cada frase llega definitiva y la última va en avance.
+  assert.equal(juntar({ listo: 'llegó la señora Claudia' }, { listo: 'con un polerón gris' }, 'para cambiar'), 'llegó la señora Claudia con un polerón gris para cambiar');
+  assert.equal(juntar({ listo: 'cinco mil' }, { listo: 'para el viernes' }), 'cinco mil para el viernes');
+  assert.equal(juntar({ listo: 'la falda es de la señora Ana' }, { listo: 'la blusa es de la señora Eva' }), 'la falda es de la señora Ana la blusa es de la señora Eva');
 });
 
 test('cancelar bota lo oído y no responde', async () => {
@@ -97,4 +125,17 @@ test('si el teléfono no tiene español de Chile, prueba con otro español', asy
   voz.terminarDeEscuchar();
   assert.equal((await p).texto, 'hola');
   assert.deepEqual(creados.map((r) => r.lang), ['es-CL', 'es-US']);
+});
+
+// También al final: después de esto se escucha frase por frase.
+test('si de corrido oye voz pero no entiende nada, vuelve al modo anterior', async () => {
+  const mudo = [[0, 'start'], [1, 'speechstart']];
+  preparar(mudo, mudo, mudo);
+  for (let i = 0; i < 3; i++) {
+    const p = voz.escuchar();
+    await espera(20);
+    voz.terminarDeEscuchar();
+    await p;
+  }
+  assert.equal(creados.at(-1).continuous, false);
 });

@@ -1,8 +1,10 @@
 // Pantalla: une el micrófono, el asistente y lo guardado en el teléfono.
 import { procesar, tocar, estadoInicial, companeras } from './asistente.js';
 import { pendientes, entregadas, sumar, cobrado, yaCobrada, delConjunto, ordenar } from './cuentas.js';
-import { plata, contar, contarPrendas, decirFecha, decirLlegada, diaDeLlegada, diasHasta, deQuien } from './frases.js';
+import { plata, contar, contarPrendas, decirFecha, decirLlegada, decirDesde, diaDeLlegada, diasHasta, deQuien } from './frases.js';
 import { colorDe, aFecha } from './entender.js';
+import { tocarDeuda, totalDeudas, ordenarDeudas } from './deudas.js';
+import { foto } from './respuesta.js';
 import { mayuscula } from './texto.js';
 import * as voz from './voz.js';
 
@@ -22,6 +24,7 @@ const guardado = leer();
 let estado = { ...estadoInicial(), ...guardado?.estado };
 let respuesta = null;
 let ajustes = { voz: true, ...guardado?.ajustes };
+const VISTAS = ['pendientes', 'entregadas', 'deudas'];
 let vista = 'pendientes';
 
 function guardar() {
@@ -110,13 +113,29 @@ function filas(cs, ahora) {
   return el('ul', { className: 'costuras' }, ...salida);
 }
 
+function filaDeuda(d, ahora) {
+  const boton = el('button', { type: 'button', className: `deuda${respuesta?.resalta.includes(d.id) ? ' resalta' : ''}` },
+    el('span', { className: 'persona', textContent: d.persona }),
+    el('span', { className: 'precio', textContent: plata(d.monto) }),
+    el('span', { className: 'llego', textContent: `Debe desde ${decirDesde(d.desde, ahora, { corta: true })}` }));
+  boton.addEventListener('click', () => abrirDeuda(d.id));
+  return el('li', {}, boton);
+}
+const contarDeudas = (n) => (n === 1 ? '1 deuda' : `${n} deudas`);
+function anotarDeuda() {
+  const b = el('button', { type: 'button', className: 'secundario agregar', textContent: 'Anotar una deuda' });
+  b.addEventListener('click', () => abrirDeuda(null));
+  return b;
+}
+
 const total = (monto, titulo) => el('div', { className: 'total' }, el('span', { textContent: titulo }), el('strong', { textContent: plata(monto) }));
 
 function pintarLista() {
   const ahora = new Date();
   const cs = pendientes(estado);
   $('tab-pendientes').textContent = cs.length ? `Por hacer (${cs.length})` : 'Por hacer';
-  for (const v of ['pendientes', 'entregadas']) $(`tab-${v}`).setAttribute('aria-selected', String(v === vista));
+  $('tab-deudas').textContent = estado.deudas.length ? `Deudas (${estado.deudas.length})` : 'Deudas';
+  for (const v of VISTAS) $(`tab-${v}`).setAttribute('aria-selected', String(v === vista));
   $('contenido').setAttribute('aria-labelledby', `tab-${vista}`);
 
   const partes = [];
@@ -125,6 +144,12 @@ function pintarLista() {
     else partes.push(el('div', { className: 'vacio' },
       el('p', { textContent: 'No hay costuras por hacer.' }),
       el('p', {}, 'Toca el botón amarillo y di, por ejemplo: ', el('q', { textContent: 'Llegó la señora Claudia con un pantalón para hacerle la basta' }))));
+  } else if (vista === 'deudas') {
+    const ds = ordenarDeudas(estado.deudas);
+    if (ds.length) partes.push(total(totalDeudas(estado), 'Te deben en total'), el('ul', { className: 'costuras' }, ...ds.map((d) => filaDeuda(d, ahora))), anotarDeuda());
+    else partes.push(el('div', { className: 'vacio' },
+      el('p', { textContent: 'Nadie te debe plata.' }),
+      el('p', {}, 'Toca el botón amarillo y di, por ejemplo: ', el('q', { textContent: 'La señora Maggie, vecina del frente, me debe 20 mil pesos desde el lunes' }))), anotarDeuda());
   } else {
     const hechas = entregadas(estado).sort((a, b) => b.entregada.localeCompare(a.entregada));
     if (!hechas.length) partes.push(el('div', { className: 'vacio' }, el('p', { textContent: 'Aquí van quedando las costuras que entregas y lo que ganaste cada mes.' })));
@@ -156,15 +181,20 @@ const INICIO = [
   { texto: 'Entregué una costura', dice: 'entregué una costura' },
   { texto: '¿Qué tengo pendiente?', dice: 'qué tengo pendiente' },
 ];
+const INICIO_DEUDAS = [
+  { texto: 'Alguien me debe', dice: 'anota una deuda' },
+  { texto: 'Me pagaron', dice: 'me pagaron una deuda' },
+  { texto: '¿Quién me debe?', dice: 'quién me debe plata' },
+];
 function pintarOpciones(opciones, porVoz = true) {
   const lista = [...opciones];
   let alInicio = false;
   // Al preguntar el precio la costura ya quedó anotada: ahí no hay nada que cancelar, pero sí se puede deshacer.
   if (estado.pend && estado.pend.tipo !== 'precio') lista.push({ texto: 'Cancelar', cancelar: true });
   else if (estado.previo && (estado.pend || (respuesta?.hecho && respuesta.hecho !== 'deshecho'))) lista.push({ texto: 'Deshacer', dice: 'deshacer' });
-  else if (!lista.length) alInicio = Boolean(lista.push(...INICIO));
+  else if (!lista.length) alInicio = Boolean(lista.push(...(vista === 'deudas' ? INICIO_DEUDAS : INICIO)));
   // Siempre a mano para arreglar lo que quedó mal: una se abre para escribir, con varias pregunta cuál.
-  if (['anotada', 'precio', 'corregida'].includes(respuesta?.hecho) && (!estado.pend || estado.pend.tipo === 'precio') && respuesta.resalta.length) {
+  if (['anotada', 'precio', 'corregida', 'deuda'].includes(respuesta?.hecho) && (!estado.pend || estado.pend.tipo === 'precio') && respuesta.resalta.length) {
     const [id, ...mas] = respuesta.resalta;
     lista.push(mas.length ? { texto: 'Corregir', dice: 'corregir algo' } : { texto: 'Corregir', editar: id });
   }
@@ -172,7 +202,7 @@ function pintarOpciones(opciones, porVoz = true) {
   $('opciones').classList.toggle('anchas', !alInicio && lista.some((o) => o.texto.length > 26));
   $('opciones').replaceChildren(...lista.map((o) => {
     const b = el('button', { type: 'button', textContent: o.texto });
-    b.addEventListener('click', () => (o.hacer ? o.hacer() : o.editar ? abrirDetalle(o.editar) : o.cancelar ? responder(tocar.soltarPregunta(estado), { seguir: false }) : atender(o.dice, { seguir: porVoz })));
+    b.addEventListener('click', () => (o.hacer ? o.hacer() : o.editar ? abrirPorId(o.editar) : o.cancelar ? responder(tocar.soltarPregunta(estado), { seguir: false }) : atender(o.dice, { seguir: porVoz })));
     return b;
   }));
 }
@@ -208,14 +238,15 @@ async function responder(resultado, { escuchado = null, seguir = true } = {}) {
   const mio = ++turno;
   voz.dejarDeEscuchar();
   ({ estado, respuesta } = resultado);
-  if (respuesta.hecho && respuesta.hecho !== 'entregada') vista = 'pendientes';
-  if (respuesta.resalta.length) vista = 'pendientes';
+  if (respuesta.vista) vista = respuesta.vista;
+  else if (respuesta.resalta.length || (respuesta.hecho && respuesta.hecho !== 'entregada')) vista = 'pendientes';
   const bien = guardar();
   if (!bien) respuesta = { ...respuesta, texto: `${respuesta.texto} Pero no pude guardarlo: el teléfono no tiene espacio.` };
   pintarFrase(respuesta.texto, escuchado);
   pintarOpciones(respuesta.opciones, seguir);
   pintarLista();
-  if (respuesta.resalta.length) document.querySelector('.costura.resalta')?.scrollIntoView({ block: 'nearest' });
+  if (respuesta.resalta.length) document.querySelector('.resalta')?.scrollIntoView({ block: 'nearest' });
+  else if (respuesta.vista) $('lista').scrollTop = 0;
   if (ajustes.voz) {
     modo('hablando');
     await voz.hablar(respuesta.habla);
@@ -311,10 +342,11 @@ $('escribir').addEventListener('submit', (ev) => {
 
 // ---------- Pestañas ----------
 
-for (const v of ['pendientes', 'entregadas']) {
+for (const v of VISTAS) {
   $(`tab-${v}`).addEventListener('click', () => {
     vista = v;
     pintarLista();
+    if ($('opciones').classList.contains('en-fila')) pintarOpciones([]);
     $('lista').scrollTop = 0;
   });
 }
@@ -327,14 +359,18 @@ const soloNumero = (s) => {
   return n ? Number(n) : null;
 };
 
-function abrirDetalle(id) {
-  // Mientras se escribe, el asistente se calla.
+// Mientras se escribe, el asistente se calla.
+function silencio() {
   turno++;
   voz.dejarDeEscuchar();
   voz.callar();
   if (document.body.dataset.modo === 'hablando') modo('quieto');
   else if (document.body.dataset.modo !== 'quieto') alReposo();
+}
+const abrirPorId = (id) => (estado.deudas.some((d) => d.id === id) ? abrirDeuda(id) : abrirDetalle(id));
 
+function abrirDetalle(id) {
+  silencio();
   const c = estado.costuras.find((x) => x.id === id);
   const juntas = c.junto ? delConjunto(estado, c) : companeras(estado, c);
   abierta = id;
@@ -367,10 +403,12 @@ const cambios = () => ({
   desde: $('d-llego').value || null,
   para: $('d-para').value || null,
 });
-$('d-precio').addEventListener('input', () => {
-  const n = soloNumero($('d-precio').value);
-  $('d-precio').value = n === null ? '' : plata(n).slice(1);
-});
+for (const campo of ['d-precio', 'q-monto', 'q-pago']) {
+  $(campo).addEventListener('input', () => {
+    const n = soloNumero($(campo).value);
+    $(campo).value = n === null ? '' : plata(n).slice(1);
+  });
+}
 $('detalle-form').addEventListener('submit', (ev) => {
   ev.preventDefault();
   $('detalle').close();
@@ -387,15 +425,61 @@ $('d-devolver').addEventListener('click', () => {
   $('detalle').close();
   responder(tocar.devolver(estado, abierta));
 });
-$('d-borrar').addEventListener('click', (ev) => {
-  const b = ev.currentTarget;
-  if (!b.classList.contains('seguro')) {
-    b.classList.add('seguro');
-    b.textContent = '¿Segura? Toca otra vez para borrar';
-    return;
-  }
+// Borrar pide un segundo toque.
+function borrarCon(boton, hacer) {
+  boton.addEventListener('click', () => {
+    if (boton.classList.contains('seguro')) return hacer();
+    boton.classList.add('seguro');
+    boton.textContent = '¿Segura? Toca otra vez para borrar';
+  });
+}
+borrarCon($('d-borrar'), () => {
   $('detalle').close();
   responder(tocar.borrar(estado, abierta));
+});
+
+// ---------- Anotar, ver y cambiar una deuda ----------
+
+function abrirDeuda(id) {
+  silencio();
+  const d = estado.deudas.find((x) => x.id === id);
+  abierta = d ? id : null;
+  $('deuda-titulo').textContent = d ? `Deuda ${deQuien(d.persona)}` : 'Anotar una deuda';
+  $('deuda-desde').textContent = d ? `Debe desde ${decirDesde(d.desde, new Date())}` : '';
+  $('q-persona').value = d?.persona ?? '';
+  $('q-monto').value = d ? plata(d.monto).slice(1) : '';
+  $('q-desde').value = d?.desde ?? aFecha(new Date());
+  $('q-desde').max = aFecha(new Date());
+  $('q-pago').value = '';
+  $('q-pagos').hidden = !d;
+  $('q-borrar').hidden = !d;
+  $('q-borrar').classList.remove('seguro');
+  $('q-borrar').textContent = 'Borrar deuda';
+  $('q-guardar').textContent = d ? 'Guardar cambios' : 'Anotar deuda';
+  $('q-guardar').className = d ? 'secundario' : 'principal';
+  $('deuda').showModal();
+  $('deuda').scrollTop = 0;
+}
+$('deuda-form').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const datos = { persona: mayuscula($('q-persona').value.trim().replace(/\s+/g, ' ')), monto: soloNumero($('q-monto').value), desde: $('q-desde').value };
+  if (!datos.persona || !datos.monto) return $(datos.persona ? 'q-monto' : 'q-persona').focus();
+  $('deuda').close();
+  responder(tocarDeuda.guardar(estado, abierta, datos), { seguir: false });
+});
+$('q-todo').addEventListener('click', () => {
+  $('deuda').close();
+  responder(tocarDeuda.pagar(estado, abierta, null), { seguir: false });
+});
+$('q-descontar').addEventListener('click', () => {
+  const pago = soloNumero($('q-pago').value);
+  if (!pago) return $('q-pago').focus();
+  $('deuda').close();
+  responder(tocarDeuda.pagar(estado, abierta, pago), { seguir: false });
+});
+borrarCon($('q-borrar'), () => {
+  $('deuda').close();
+  responder(tocarDeuda.borrar(estado, abierta), { seguir: false });
 });
 
 for (const d of document.querySelectorAll('.hoja')) {
@@ -502,7 +586,7 @@ $('instalar').addEventListener('click', async () => {
 $('respaldar').addEventListener('click', async () => {
   const dia = new Date().toLocaleDateString('sv-SE');
   // Extensión .txt porque WhatsApp y otras aplicaciones no aceptan compartir .json.
-  const archivo = new File([JSON.stringify({ app: CLAVE, fecha: dia, costuras: estado.costuras, sig: estado.sig })], `costuras-${dia}.txt`, { type: 'text/plain' });
+  const archivo = new File([JSON.stringify({ app: CLAVE, fecha: dia, costuras: estado.costuras, deudas: estado.deudas, sig: estado.sig })], `costuras-${dia}.txt`, { type: 'text/plain' });
   try {
     if (navigator.canShare?.({ files: [archivo] })) await navigator.share({ files: [archivo], title: 'Respaldo de mis costuras' });
     else {
@@ -521,23 +605,26 @@ $('archivo').addEventListener('change', async (ev) => {
   ev.target.value = '';
   if (!archivo) return;
   let costuras;
+  let deudas;
   try {
-    costuras = limpiarRespaldo(JSON.parse(await archivo.text()));
+    ({ costuras, deudas } = limpiarRespaldo(JSON.parse(await archivo.text())));
   } catch {
     $('aviso-respaldo').textContent = 'Ese archivo no es un respaldo de Mis costuras. Busca uno que se llame “costuras” con una fecha.';
     return;
   }
-  if (estado.costuras.length && !confirm(`El respaldo tiene ${contar(costuras.length)}. Va a reemplazar las ${estado.costuras.length} que hay ahora. ¿Seguir?`)) return;
-  const previo = estado.costuras;
+  const cuenta = (cs, ds) => `${contar(cs.length)}${ds.length ? ` y ${contarDeudas(ds.length)}` : ''}`;
+  if ((estado.costuras.length || estado.deudas.length) && !confirm(`El respaldo tiene ${cuenta(costuras, deudas)}. Va a reemplazar lo que hay ahora: ${cuenta(estado.costuras, estado.deudas)}. ¿Seguir?`)) return;
+  const previo = foto(estado);
+  const listo = `Listo, recuperé ${cuenta(costuras, deudas)}.`;
   $('mas').close();
   responder({
-    estado: { ...estadoInicial(), costuras, sig: Math.max(0, ...costuras.flatMap((c) => [c.id, c.junto?.id ?? 0])) + 1, previo },
-    respuesta: { texto: `Listo, recuperé ${contar(costuras.length)}.`, habla: `Listo, recuperé ${contar(costuras.length)}.`, opciones: [], escuchar: false, resalta: [], hecho: 'recuperado' },
+    estado: { ...estadoInicial(), costuras, deudas, sig: Math.max(0, ...deudas.map((d) => d.id), ...costuras.flatMap((c) => [c.id, c.junto?.id ?? 0])) + 1, previo },
+    respuesta: { texto: listo, habla: listo, opciones: [], escuchar: false, resalta: [], hecho: 'recuperado' },
   }, { seguir: false });
 });
 function limpiarRespaldo(d) {
   if (d?.app !== CLAVE || !Array.isArray(d.costuras)) throw new Error('no es un respaldo');
-  return d.costuras.map((c, i) => {
+  const costuras = d.costuras.map((c, i) => {
     if (![c.cliente, c.prenda, c.arreglo, c.llego].every((x) => typeof x === 'string')) throw new Error('respaldo dañado');
     return {
       id: i + 1, cliente: c.cliente, prenda: c.prenda, arreglo: c.arreglo,
@@ -547,6 +634,13 @@ function limpiarRespaldo(d) {
       llego: c.llego, entregada: typeof c.entregada === 'string' ? c.entregada : null,
     };
   });
+  // Los respaldos de antes no traen deudas. Los números no se repiten con los de las costuras.
+  const desde = Math.max(0, ...costuras.flatMap((c) => [c.id, c.junto?.id ?? 0]));
+  const deudas = (d.deudas ?? []).map((x, i) => {
+    if (typeof x.persona !== 'string' || !Number.isFinite(x.monto) || !/^\d{4}-\d\d-\d\d$/.test(x.desde)) throw new Error('respaldo dañado');
+    return { id: desde + i + 1, persona: x.persona, monto: x.monto, desde: x.desde };
+  });
+  return { costuras, deudas };
 }
 
 // ---------- Partida ----------
